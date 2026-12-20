@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>中国象棋 · 人人对战</title>
+<style>
+  :root{
+    --cell: 60px;
+    --wood: #e8b876;
+    --wood-dark: #c99a5b;
+  }
+  *{ box-sizing: border-box; margin:0; padding:0; -webkit-tap-highlight-color: transparent; }
+  body{
+    min-height:100vh; display:flex; flex-direction:column; align-items:center;
+    background: radial-gradient(circle at 50% 20%, #3b3f4a, #23252d 70%);
+    font-family: "Kaiti SC","STKaiti","KaiTi","Microsoft YaHei",serif;
+    color:#eee; padding:16px; user-select:none;
+  }
+  h1{ font-size:26px; letter-spacing:8px; margin:4px 0 10px; color:#f5d9a8; text-shadow:0 2px 6px #000; }
+  #bar{ display:flex; gap:10px; align-items:center; margin-bottom:12px; flex-wrap:wrap; justify-content:center;}
+  #status{
+    min-width:180px; text-align:center; font-size:18px; padding:6px 14px;
+    background:#0006; border-radius:20px; border:1px solid #ffffff22;
+  }
+  #status .dot{ display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:8px; vertical-align:middle;}
+  button{
+    font-family:inherit; font-size:15px; padding:7px 16px; border-radius:20px; cursor:pointer;
+    border:1px solid #ffffff33; background:#ffffff14; color:#eee; transition:.15s;
+  }
+  button:hover{ background:#ffffff2a; }
+  #boardWrap{ position:relative; filter: drop-shadow(0 10px 30px #000a); }
+  svg{ display:block; border-radius:10px; background:linear-gradient(135deg,var(--wood),var(--wood-dark)); }
+  .piece{
+    position:absolute; width:52px; height:52px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    font-size:30px; font-weight:bold; cursor:pointer;
+    background:radial-gradient(circle at 35% 30%, #fff7e0, #e9c98f 70%, #c9a25e);
+    border:2px solid #7a5220;
+    box-shadow: 0 3px 6px #0007, inset 0 0 0 3px #b03a2e33;
+    transition: left .18s ease, top .18s ease, transform .1s;
+  }
+  .piece:hover{ transform:scale(1.06); }
+  .piece.red{ color:#b02318; }
+  .piece.black{ color:#1d1d1d; }
+  .piece.sel{ box-shadow:0 0 0 4px #2e86de, 0 3px 10px #000a; transform:scale(1.08); }
+  .piece.lastmove{ box-shadow:0 0 0 3px #f1c40f, 0 3px 8px #000a; }
+  .mark{
+    position:absolute; width:52px; height:52px; display:flex; align-items:center; justify-content:center;
+    pointer-events:auto; cursor:pointer; font-size:30px; z-index:5;
+  }
+  .mark.moveDot::after{ content:""; width:16px; height:16px; border-radius:50%; background:#2e86decc; box-shadow:0 0 8px #2e86de; }
+  .mark.capRing::after{ content:""; width:46px; height:46px; border-radius:50%; border:4px solid #e74c3ccc; box-shadow:0 0 10px #e74c3c; }
+  #overlay{
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    background:#0008; border-radius:10px; z-index:10;
+  }
+  #overlay.show{ display:flex; }
+  #overlay .card{
+    background:#fdf6e3; color:#7a2015; padding:28px 46px; border-radius:14px; text-align:center;
+    box-shadow:0 10px 40px #000c; animation:pop .35s ease;
+  }
+  #overlay .card h2{ font-size:30px; margin-bottom:14px; letter-spacing:4px; }
+  @keyframes pop{ from{ transform:scale(.6); opacity:0; } to{ transform:scale(1); opacity:1; } }
+  #main{ display:flex; gap:18px; align-items:flex-start; justify-content:center; flex-wrap:wrap; }
+  #recordPanel{
+    width:216px; max-height:624px; overflow-y:auto;
+    background:#00000055; border:1px solid #ffffff22; border-radius:10px; padding:10px 12px;
+  }
+  #recordPanel h3{ font-size:16px; color:#f5d9a8; margin-bottom:8px; text-align:center; letter-spacing:6px; }
+  #recordList{ font-size:15px; line-height:1.9; }
+  #recordList .mv{ display:flex; gap:8px; }
+  #recordList .no{ color:#999; min-width:26px; text-align:right; }
+  #recordList .rd{ color:#ff8a7a; }
+  #recordList .bk{ color:#ddd; }
+  #recordList .empty{ color:#888; text-align:center; font-size:13px; }
+  .piece.mated{ animation:matePulse .8s ease-in-out infinite; }
+  @keyframes matePulse{
+    0%,100%{ box-shadow:0 0 0 3px #e74c3c, 0 0 16px #e74c3c; }
+    50%{ box-shadow:0 0 0 7px #ff6b5a, 0 0 32px #ff6b5a; }
+  }
+  #replayBar{
+    display:none; gap:8px; align-items:center; margin-bottom:12px;
+    flex-wrap:wrap; justify-content:center; font-size:14px;
+  }
+  #replayBar select{
+    font-family:inherit; background:#1d1f26; color:#eee;
+    border:1px solid #ffffff33; border-radius:6px; padding:4px 6px;
+  }
+  #rbPos{ color:#f5d9a8; min-width:56px; text-align:center; }
+  button:disabled{ opacity:.35; cursor:default; }
+  footer{ margin-top:14px; font-size:13px; color:#aaa; text-align:center; line-height:1.7; }
+</style>
+</head>
+<body>
+  <h1>中国象棋</h1>
+  <div id="bar">
+    <div id="status"></div>
+    <button id="btnUndo">悔棋</button>
+    <button id="btnRestart">重新开始</button>
+    <button id="btnSound">🔊 音效开</button>
+    <button id="btnExport" title="导出文本棋谱（TXT），用于分享和存档">📤 导出棋谱</button>
+    <button id="btnLoad" title="加载本游戏导出的 TXT 棋谱，单步或自动回放">📥 加载棋谱</button>
+    <input type="file" id="fileLoad" accept=".txt,text/plain" style="display:none">
+  </div>
+  <div id="replayBar">
+    <button id="rbStart" title="回到初始局面">⏮ 起点</button>
+    <button id="rbPrev" title="回退一步">◀ 后退</button>
+    <button id="rbNext" title="前进一步">前进 ▶</button>
+    <button id="rbEnd" title="直达棋谱终局">终点 ⏭</button>
+    <button id="rbPlay">▶ 自动播放</button>
+    <label>间隔
+      <select id="rbSpeed">
+        <option value="500">0.5秒</option>
+        <option value="1000" selected>1秒</option>
+        <option value="2000">2秒</option>
+        <option value="3000">3秒</option>
+        <option value="5000">5秒</option>
+      </select>
+    </label>
+    <span id="rbPos">0/0</span>
+    <button id="rbExit" title="退出回放并重新开始对局">✕ 退出回放</button>
+  </div>
+  <div id="main">
+    <div id="boardWrap">
+      <svg id="svgBoard"></svg>
+      <div id="overlay"><div class="card"><h2 id="ovTitle"></h2><button onclick="restart()">再来一局</button></div></div>
+    </div>
+    <div id="recordPanel">
+      <h3>记谱</h3>
+      <div id="recordList"><div class="empty">尚未走子</div></div>
+    </div>
+  </div>
+  <footer>红方先行，双方轮流走子在同一设备上对战。<br>规则：马腿、象眼、塞炮口、过河兵、白脸将（将帅不可照面）均已实现，被将军时必须应将。<br>导出棋谱为 TXT 格式（含回放坐标）；"加载棋谱"可单步或自动回放对局，播放间隔可调。</footer>
+
+<script>
+"use strict";
+/* ============ 基本配置 ============ */
+const ROWS=10, COLS=9, CELL=60, MG=40;               // 棋盘 10 行 9 列
+const W = MG*2 + (COLS-1)*CELL, H = MG*2 + (ROWS-1)*CELL;
+const RED='r', BLACK='b';
+// 大写=红方，小写=黑方
+const CN_RED  = { k:'帥', a:'仕', b:'相', n:'馬', r:'車', c:'炮', p:'兵' };
+const CN_BLK  = { k:'將', a:'士', b:'象', n:'馬', r:'車', c:'砲', p:'卒' };
+
+let board, turn, sel, legalTargets, lastMove, gameOver, history, soundOn=true;
+let moves=[], matedKing=null;                        // 记谱列表 / 被绝杀的将帅位置
+let replayMoves=[], replayPos=0, replayActive=false, replayTimer=null;  // 棋谱回放状态
+const CN_NUM=['一','二','三','四','五','六','七','八','九'];
+// 记谱专用棋子名（常用简体写法，与棋盘上的繁体棋子字面不同但约定俗成）
+const NOTATION_NAME={
+  r:{ k:'帅', a:'仕', b:'相', n:'马', r:'车', c:'炮', p:'兵' },
+  b:{ k:'将', a:'士', b:'象', n:'马', r:'车', c:'炮', p:'卒' }
+};
+
+/* ============ 音效（Web Audio 合成，无需音频文件） ============ */
+let AC=null;
+function actx(){
+  if(!AC){ try{ AC = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+  if(AC && AC.state==='suspended') AC.resume();
+  return AC;
+}
+/* 首次用户交互即预热音频上下文：resume 是异步的，若等到播放音效时才创建，
+   首个音效可能因上下文尚未就绪而丢失（浏览器自动播放策略） */
+['pointerdown','touchstart','keydown'].forEach(ev=>
+  document.addEventListener(ev, function(){ actx(); }, {once:true})
+);
+function tone(freq, dur, type='sine', vol=0.2, delay=0){
+  if(!soundOn) return; const ctx=actx(); if(!ctx) return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type=type; o.frequency.setValueAtTime(freq,t);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(vol,t+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+dur+0.05);
+}
+function sndSelect(){ tone(700,0.05,'sine',0.12); }
+function sndMove(){ tone(520,0.08,'triangle',0.3); tone(390,0.06,'triangle',0.15,0.02); }
+function sndCapture(){ tone(160,0.16,'sawtooth',0.35); tone(90,0.22,'square',0.2,0.01); }
+/* 物理建模锣声：多组非谐波分音 + 敲击噪声瞬态，模拟真实铜锣 */
+function gong(){
+  if(!soundOn) return; const ctx=actx(); if(!ctx) return;
+  const t=ctx.currentTime;
+  const master=ctx.createGain(); master.gain.value=0.55; master.connect(ctx.destination);
+  // 非谐波分音（真实锣的泛音不是整数倍），高频分音衰减更快
+  const base=175;
+  [[1,1,1.8],[1.51,0.55,1.5],[2.14,0.42,1.2],[2.93,0.3,0.9],[3.76,0.18,0.7],[5.2,0.1,0.5]].forEach(([mult,amp,decay])=>{
+    const f=base*mult;
+    const o=ctx.createOscillator(),g=ctx.createGain();
+    o.type='sine';
+    o.frequency.setValueAtTime(f*1.04,t);                    // 起音略高，模拟锣面振动
+    o.frequency.exponentialRampToValueAtTime(f,t+0.12);      // 迅速稳定到基频
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(amp,t+0.012);        // 快速起振
+    g.gain.exponentialRampToValueAtTime(0.0001,t+decay);     // 自然余音衰减
+    o.connect(g).connect(master); o.start(t); o.stop(t+decay+0.1);
+  });
+  // 低频锣body，增加厚重感
+  const lo=ctx.createOscillator(),lg=ctx.createGain();
+  lo.type='sine'; lo.frequency.setValueAtTime(72,t);
+  lg.gain.setValueAtTime(0.0001,t);
+  lg.gain.exponentialRampToValueAtTime(0.5,t+0.015);
+  lg.gain.exponentialRampToValueAtTime(0.0001,t+0.8);
+  lo.connect(lg).connect(master); lo.start(t); lo.stop(t+0.9);
+  // 槌头敲击的噪声瞬态（带通滤波白噪声）
+  const len=Math.floor(ctx.sampleRate*0.07);
+  const buf=ctx.createBuffer(1,len,ctx.sampleRate);
+  const data=buf.getChannelData(0);
+  for(let i=0;i<len;i++) data[i]=(Math.random()*2-1)*Math.pow(1-i/len,2);
+  const src=ctx.createBufferSource(); src.buffer=buf;
+  const bp=ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=1100; bp.Q.value=0.9;
+  const ng=ctx.createGain(); ng.gain.value=0.5;
+  src.connect(bp).connect(ng).connect(master); src.start(t);
+}
+function sndCheck(){ gong(); }
+function sndWin(){
+  // 胜利音：锣声 + 上行琶音
+  gong();
+  [523,659,784,1047].forEach((f,i)=>tone(f,0.25,'triangle',0.22,0.3+i*0.16));
+}
+
+/* ============ 棋盘绘制（SVG） ============ */
+function drawBoard(){
+  const s=document.getElementById('svgBoard');
+  s.setAttribute('width',W); s.setAttribute('height',H);
+  s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  let g='';
+  const X=c=>MG+c*CELL, Y=r=>MG+r*CELL;
+  const line=(x1,y1,x2,y2,w=1.5)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#5a3a12" stroke-width="${w}"/>`;
+  // 外框（加粗）
+  g+=line(X(0),Y(0),X(8),Y(0),4)+line(X(0),Y(9),X(8),Y(9),4)+line(X(0),Y(0),X(0),Y(9),4)+line(X(8),Y(0),X(8),Y(9),4);
+  // 横线
+  for(let r=1;r<ROWS-1;r++) g+=line(X(0),Y(r),X(8),Y(r));
+  // 竖线（中间在楚河汉界处断开）
+  for(let c=1;c<COLS-1;c++){
+    g+=line(X(c),Y(0),X(c),Y(4))+line(X(c),Y(5),X(c),Y(9));
+  }
+  // 九宫斜线
+  g+=line(X(3),Y(0),X(5),Y(2))+line(X(5),Y(0),X(3),Y(2));
+  g+=line(X(3),Y(7),X(5),Y(9))+line(X(5),Y(7),X(3),Y(9));
+  // 炮与兵的定位标记
+  const marks=[[2,1],[2,7],[7,1],[7,7],[3,0],[3,2],[3,4],[3,6],[3,8],[6,0],[6,2],[6,4],[6,6],[6,8]];
+  const d=5,l=9;
+  for(const [r,c] of marks){
+    const x=X(c),y=Y(r);
+    const seg=(x1,y1,x2,y2)=>`<path d="M${x1},${y1} L${x2},${y2}" stroke="#5a3a12" stroke-width="1.5" fill="none"/>`;
+    if(c>0){ g+=seg(x-d,y-d,x-d,y-l)+seg(x-d,y+d,x-d,y+l); }
+    if(c<8){ g+=seg(x+d,y-d,x+d,y-l)+seg(x+d,y+d,x+d,y+l); }
+  }
+  // 楚河汉界
+  g+=`<text x="${W*0.27}" y="${MG+CELL*4+CELL*0.68}" font-size="30" fill="#5a3a12" text-anchor="middle" font-family="Kaiti SC,KaiTi,serif" letter-spacing="12">楚河</text>`;
+  g+=`<text x="${W*0.73}" y="${MG+CELL*4+CELL*0.68}" font-size="30" fill="#5a3a12" text-anchor="middle" font-family="Kaiti SC,KaiTi,serif" letter-spacing="12">漢界</text>`;
+  s.innerHTML=g;
+}
+
+/* ============ 初始局面 ============ */
+function initBoard(){
+  const b=Array.from({length:ROWS},()=>Array(COLS).fill(null));
+  const back='rnbakabnr';
+  for(let c=0;c<COLS;c++){ b[0][c]=back[c]; b[9][c]=back[c].toUpperCase(); }
+  b[2][1]='c'; b[2][7]='c'; b[7][1]='C'; b[7][7]='C';
+  for(let c=0;c<COLS;c+=2){ b[3][c]='p'; b[6][c]='P'; }
+  return b;
+}
+const sideOf=p=>p?p.toUpperCase()===p?RED:BLACK:null;
+const inBoard=(r,c)=>r>=0&&r<ROWS&&c>=0&&c<COLS;
+
+/* ============ 走法生成 ============ */
+function pseudoMoves(bd,r,c){
+  const p=bd[r][c]; if(!p) return [];
+  const side=sideOf(p), t=p.toLowerCase(), mv=[];
+  const add=(rr,cc)=>{ if(inBoard(rr,cc)&&sideOf(bd[rr][cc])!==side) mv.push([rr,cc]); };
+  const ray=(dr,dc,captureOnly)=>{
+    let rr=r+dr,cc=c+dc;
+    while(inBoard(rr,cc)){
+      if(captureOnly){ if(bd[rr][cc]){ add(rr,cc); break; } }
+      else{
+        if(bd[rr][cc]){ add(rr,cc); break; }
+        mv.push([rr,cc]);
+      }
+      rr+=dr; cc+=dc;
+    }
+  };
+  switch(t){
+    case 'k': // 将/帅：九宫内一步直走
+      for(const[dr,dc]of[[1,0],[-1,0],[0,1],[0,-1]]){
+        const rr=r+dr,cc=c+dc;
+        if(cc<3||cc>5) continue;
+        if(side===RED&&!(rr>=7&&rr<=9))continue;
+        if(side===BLACK&&!(rr>=0&&rr<=2))continue;
+        add(rr,cc);
+      }break;
+    case 'a': // 士：九宫内斜一步
+      for(const[dr,dc]of[[1,1],[1,-1],[-1,1],[-1,-1]]){
+        const rr=r+dr,cc=c+dc;
+        if(cc<3||cc>5)continue;
+        if(side===RED&&!(rr>=7&&rr<=9))continue;
+        if(side===BLACK&&!(rr>=0&&rr<=2))continue;
+        add(rr,cc);
+      }break;
+    case 'b': // 象：田字斜两步，塞象眼，不过河
+      for(const[dr,dc]of[[2,2],[2,-2],[-2,2],[-2,-2]]){
+        const rr=r+dr,cc=c+dc;
+        if(!inBoard(rr,cc))continue;
+        if(side===RED&&rr<5)continue;
+        if(side===BLACK&&rr>4)continue;
+        if(bd[r+dr/2][c+dc/2])continue; // 塞象眼
+        add(rr,cc);
+      }break;
+    case 'n': // 马：日字，蹩马腿
+      for(const[dr,dc,lr,lc]of[[-2,-1,-1,0],[-2,1,-1,0],[2,-1,1,0],[2,1,1,0],[-1,-2,0,-1],[1,-2,0,-1],[-1,2,0,1],[1,2,0,1]]){
+        if(!inBoard(r+dr,c+dc))continue;
+        if(bd[r+lr][c+lc])continue; // 蹩马腿
+        add(r+dr,c+dc);
+      }break;
+    case 'r': // 车：直线
+      ray(1,0);ray(-1,0);ray(0,1);ray(0,-1);break;
+    case 'c': // 炮：直线走，隔一子吃
+      for(const[dr,dc]of[[1,0],[-1,0],[0,1],[0,-1]]){
+        let rr=r+dr,cc=c+dc,screen=false;
+        while(inBoard(rr,cc)){
+          const q=bd[rr][cc];
+          if(!screen){ if(q) screen=true; else mv.push([rr,cc]); }
+          else{ if(q){ if(sideOf(q)!==side) mv.push([rr,cc]); break; } }
+          rr+=dr;cc+=dc;
+        }
+      }break;
+    case 'p': // 兵/卒：一次一步，过河可横走，永不后退
+      const fwd=side===RED?-1:1;
+      add(r+fwd,c);
+      const crossed=side===RED? r<=4 : r>=5;
+      if(crossed){ add(r,c-1); add(r,c+1); }
+      break;
+  }
+  return mv;
+}
+
+/* 找将 */
+function findKing(bd,side){
+  const k= side===RED?'K':'k';
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++) if(bd[r][c]===k) return [r,c];
+  return null;
+}
+/* (r,c) 是否被 bySide 攻击（含白脸将规则） */
+function attacked(bd,r,c,bySide){
+  for(let i=0;i<ROWS;i++)for(let j=0;j<COLS;j++){
+    const p=bd[i][j];
+    if(p&&sideOf(p)===bySide){
+      if(pseudoMoves(bd,i,j).some(([rr,cc])=>rr===r&&cc===c)) return true;
+    }
+  }
+  // 白脸将：bySide 的将/帅与受攻击格的将/帅同列照面，视为互吃
+  const k=findKing(bd,bySide);
+  if(k&&k[1]===c){
+    let blocked=false;
+    const lo=Math.min(k[0],r),hi=Math.max(k[0],r);
+    for(let rr=lo+1;rr<hi;rr++) if(bd[rr][c]){ blocked=true;break; }
+    if(!blocked) return true;
+  }
+  return false;
+}
+function inCheck(bd,side){
+  const k=findKing(bd,side);
+  return k? attacked(bd,k[0],k[1], side===RED?BLACK:RED) : false;
+}
+/* 合法走法（不能送将/送帅照面） */
+function legalMoves(bd,r,c){
+  const p=bd[r][c]; if(!p)return[];
+  const side=sideOf(p);
+  return pseudoMoves(bd,r,c).filter(([rr,cc])=>{
+    const copy=bd.map(row=>row.slice());
+    copy[rr][cc]=copy[r][c]; copy[r][c]=null;
+    return !inCheck(copy,side);
+  });
+}
+function hasAnyLegalMove(bd,side){
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const p=bd[r][c];
+    if(p&&sideOf(p)===side&&legalMoves(bd,r,c).length) return true;
+  }
+  return false;
+}
+
+/* ============ 中文记谱 ============ */
+/* 标准中文记谱：红方用汉字数字（九→一，从红方右侧起），黑方用阿拉伯数字（1→9，从黑方右侧起）。
+   直线子力（车炮兵将）进退记"步数"，斜线子力（马相仕）及所有平移动记"目标纵线"。
+   同列同类子力自动加 前/中/后 区分。必须在走子之前调用。 */
+function moveToNotation(bd, fr, fc, tr, tc){
+  const p=bd[fr][fc], side=sideOf(p), t=p.toLowerCase(), isRed=side===RED;
+  const name=NOTATION_NAME[side][t];
+  const fileOf=c=> isRed ? CN_NUM[8-c] : String(c+1);
+  // 找同列的同种己方棋子，用于 前/后 区分
+  const same=[];
+  for(let r=0;r<ROWS;r++){
+    const q=bd[r][fc];
+    if(q&&sideOf(q)===side&&q.toLowerCase()===t) same.push(r);
+  }
+  let head;
+  if(same.length>=2){
+    // 红方行号小者为"前"，黑方行号大者为"前"
+    const sorted= isRed ? same.slice().sort((a,b)=>a-b) : same.slice().sort((a,b)=>b-a);
+    const idx=sorted.indexOf(fr);
+    const pos= sorted.length===2 ? (idx===0?'前':'后') : (['前','中','后'][idx]||'后');
+    head=pos+name;
+  }else{
+    head=name+fileOf(fc);
+  }
+  const dr=tr-fr, fwd= isRed ? dr<0 : dr>0;
+  if(tc===fc){                       // 纵线移动：记步数
+    const verb=fwd?'进':'退', steps=Math.abs(dr);
+    return head+verb+(isRed?CN_NUM[steps-1]:String(steps));
+  }
+  if(tr===fr) return head+'平'+fileOf(tc);          // 横线移动：记目标纵线
+  return head+(fwd?'进':'退')+fileOf(tc);           // 斜线（马相仕）：记目标纵线
+}
+
+/* ============ 渲染 ============ */
+const wrap=document.getElementById('boardWrap');
+function px(r,c){ return [MG+c*CELL-26, MG+r*CELL-26]; } // 棋子 52px
+function render(){
+  wrap.querySelectorAll('.piece,.mark').forEach(e=>e.remove());
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const p=board[r][c]; if(!p)continue;
+    const d=document.createElement('div');
+    const side=sideOf(p);
+    d.className='piece '+(side===RED?'red':'black');
+    const [x,y]=px(r,c); d.style.left=x+'px'; d.style.top=y+'px';
+    d.textContent = side===RED ? CN_RED[p.toLowerCase()] : CN_BLK[p.toLowerCase()];
+    if(sel&&sel[0]===r&&sel[1]===c) d.classList.add('sel');
+    if(lastMove&&((lastMove.from[0]===r&&lastMove.from[1]===c)||(lastMove.to[0]===r&&lastMove.to[1]===c))) d.classList.add('lastmove');
+    if(matedKing&&matedKing[0]===r&&matedKing[1]===c) d.classList.add('mated');
+    d.onclick=()=>onCell(r,c);
+    wrap.appendChild(d);
+  }
+  if(sel){
+    for(const[rr,cc]of legalTargets){
+      const m=document.createElement('div');
+      m.className='mark '+(board[rr][cc]?'capRing':'moveDot');
+      const[x,y]=px(rr,cc); m.style.left=x+'px'; m.style.top=y+'px';
+      m.onclick=()=>onCell(rr,cc);
+      wrap.appendChild(m);
+    }
+  }
+  const dotColor = turn===RED?'#e74c3c':'#333';
+  document.getElementById('status').innerHTML =
+    gameOver ? '对局结束'
+    : `<span class="dot" style="background:${dotColor}"></span>${turn===RED?'红方走棋':'黑方走棋'}${inCheck(board,turn)?' ⚠️ 将军!':''}`;
+}
+
+/* 记谱面板：每行一个回合，左红右黑（回放模式下显示已回放的部分） */
+function renderRecord(){
+  const list = replayActive ? replayMoves.slice(0,replayPos) : moves;
+  const el=document.getElementById('recordList');
+  if(!list.length){ el.innerHTML='<div class="empty">尚未走子</div>'; return; }
+  let html='';
+  const txt=m=>m?(m.text||m.san||''):'';
+  for(let i=0;i<list.length;i+=2){
+    const a=list[i], b=list[i+1];
+    html+=`<div class="mv"><span class="no">${i/2+1}.</span><span class="rd">${txt(a)}</span><span class="bk">${txt(b)}</span></div>`;
+  }
+  el.innerHTML=html;
+  const panel=document.getElementById('recordPanel');
+  panel.scrollTop=panel.scrollHeight;   // 自动滚到最新一步
+}
+
+/* ============ 交互 ============ */
+function onCell(r,c){
+  if(gameOver||replayActive) return;   // 回放模式下禁止手动走子
+  const p=board[r][c];
+  if(sel){
+    if(legalTargets.some(([rr,cc])=>rr===r&&cc===c)){ doMove(sel[0],sel[1],r,c); return; }
+    if(p&&sideOf(p)===turn){ sel=[r,c]; legalTargets=legalMoves(board,r,c); sndSelect(); render(); return; }
+    sel=null; legalTargets=[]; render(); return;
+  }
+  if(p&&sideOf(p)===turn){ sel=[r,c]; legalTargets=legalMoves(board,r,c); sndSelect(); render(); }
+}
+
+function doMove(fr,fc,tr,tc){
+  const note=moveToNotation(board,fr,fc,tr,tc);   // 走子前先记谱
+  history.push({ board: board.map(row=>row.slice()), turn, lastMove, moveCount:moves.length });
+  const captured=board[tr][tc];
+  board[tr][tc]=board[fr][fc]; board[fr][fc]=null;
+  lastMove={from:[fr,fc],to:[tr,tc]};
+  sel=null; legalTargets=[];
+  if(captured) sndCapture(); else sndMove();
+  const mover=turn;                                // 走这一步的一方
+  turn = turn===RED?BLACK:RED;
+  let suffix='';
+  // 自动绝杀判定：对方无任何合法着法
+  if(!hasAnyLegalMove(board,turn)){
+    gameOver=true;
+    matedKing=findKing(board,turn);                // 高亮被困死的将/帅
+    const winner = turn===RED? '黑方胜！':'红方胜！';
+    const mated = inCheck(board,turn);
+    suffix = mated?'（绝杀）':'（困毙）';
+    document.getElementById('ovTitle').textContent = (mated?'绝杀！':'困毙！')+' '+winner;
+    document.getElementById('overlay').classList.add('show');
+    sndWin();
+  }else if(inCheck(board,turn)){
+    suffix='（将军）';
+    sndCheck();
+  }
+  moves.push({ text:note+suffix, side:mover, from:[fr,fc], to:[tr,tc] });
+  renderRecord();
+  render();
+  saveGame();
+}
+
+/* ============ 对局自动存档（刷新/关闭不丢失） ============ */
+const SAVE_KEY='xiangqi_save_v1';
+function saveGame(){
+  try{
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      board, turn, lastMove, gameOver, matedKing, moves,
+      result: gameOver ? document.getElementById('ovTitle').textContent : '',
+      history: history.slice(-100)          // 悔棋栈最多存 100 步，防止过大
+    }));
+  }catch(e){}
+}
+function restoreGame(){
+  try{
+    const raw=localStorage.getItem(SAVE_KEY);
+    if(!raw) return false;
+    const s=JSON.parse(raw);
+    if(!s || !Array.isArray(s.board) || s.board.length!==ROWS) return false;
+    board=s.board; turn=s.turn||RED; lastMove=s.lastMove||null;
+    moves=Array.isArray(s.moves)?s.moves:[];
+    history=Array.isArray(s.history)?s.history:[];
+    matedKing=s.matedKing||null; gameOver=!!s.gameOver;
+    sel=null; legalTargets=[];
+    renderRecord(); render();
+    if(gameOver){                           // 恢复已结束的对局：重新弹出结算
+      document.getElementById('ovTitle').textContent=s.result||'对局结束';
+      document.getElementById('overlay').classList.add('show');
+    }
+    return true;
+  }catch(e){ return false; }
+}
+
+/* ============ 控制按钮 ============ */
+function restart(){
+  stopReplayTimer();                          // 退出回放模式
+  replayActive=false; replayMoves=[]; replayPos=0;
+  document.getElementById('replayBar').style.display='none';
+  board=initBoard(); turn=RED; sel=null; legalTargets=[]; lastMove=null;
+  gameOver=false; history=[]; moves=[]; matedKing=null;
+  try{ localStorage.removeItem(SAVE_KEY); }catch(e){}   // 开新局即清除存档
+  document.getElementById('overlay').classList.remove('show');
+  renderRecord();
+  render();
+}
+document.getElementById('btnRestart').onclick=()=>{ restart(); sndSelect(); };
+document.getElementById('btnUndo').onclick=()=>{
+  if(replayActive){ stopReplayTimer(); replayStep(-1); return; }  // 回放中悔棋=回退一步
+  if(!history.length) return;
+  const h=history.pop();
+  board=h.board; turn=h.turn; lastMove=h.lastMove;
+  moves.length=h.moveCount; matedKing=null;         // 同步回退记谱与绝杀高亮
+  sel=null; legalTargets=[]; gameOver=false;
+  document.getElementById('overlay').classList.remove('show');
+  sndMove(); renderRecord(); render(); saveGame();
+};
+document.getElementById('btnSound').onclick=function(){
+  soundOn=!soundOn;
+  this.textContent=soundOn?'🔊 音效开':'🔇 音效关';
+  if(soundOn) sndSelect();
+};
+
+/* ============ 棋谱导出（TXT） ============ */
+function downloadFile(name, content, type){
+  const blob=new Blob([content],{type});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function timeStamp(){
+  const d=new Date(), p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+}
+function resultText(){
+  return gameOver ? document.getElementById('ovTitle').textContent : '进行中';
+}
+document.getElementById('btnExport').onclick=()=>{
+  if(!moves.length){ alert('还没有走子，暂无棋谱可导出'); return; }
+  const lines=['中国象棋对局棋谱',`日期：${new Date().toLocaleString()}`,`结果：${resultText()}`,''];
+  for(let i=0;i<moves.length;i+=2){
+    const a=moves[i], b=moves[i+1];
+    lines.push(`${i/2+1}. ${a.text}\u3000${b?b.text:''}`.trimEnd());
+  }
+  // 附录：坐标数据，供"加载棋谱"回放使用
+  lines.push('','--- 以下为回放坐标，供程序加载使用，请勿修改或删除 ---');
+  for(const m of moves){
+    lines.push(`坐标 ${m.side===RED?'红':'黑'} ${m.from[0]},${m.from[1]} ${m.to[0]},${m.to[1]}`);
+  }
+  downloadFile(`棋谱_${timeStamp()}.txt`, '\ufeff'+lines.join('\n'), 'text/plain;charset=utf-8');
+  sndSelect();
+};
+
+/* ============ 棋谱加载与回放 ============ */
+/* 从 TXT 棋谱中解析坐标行：坐标 红 7,7 7,4 */
+function parseGameRecord(text){
+  const out=[];
+  for(const raw of String(text).replace(/^\ufeff/,'').split(/\r?\n/)){
+    const m=raw.trim().match(/^坐标\s*(红|黑)\s*(\d+),(\d+)\s+(\d+),(\d+)$/);
+    if(m) out.push({ from:[+m[2],+m[3]], to:[+m[4],+m[5]], side:m[1]==='红'?RED:BLACK });
+  }
+  return out;
+}
+/* 由初始局面重建第 replayPos 步之后的棋盘 */
+function rebuildReplayBoard(){
+  const bd=initBoard();
+  for(let i=0;i<replayPos;i++){
+    const m=replayMoves[i];
+    bd[m.to[0]][m.to[1]]=bd[m.from[0]][m.from[1]];
+    bd[m.from[0]][m.from[1]]=null;
+  }
+  return bd;
+}
+function applyReplayPos(){
+  board=rebuildReplayBoard();
+  turn = replayPos%2===0 ? RED : BLACK;
+  lastMove = replayPos>0 ? {from:replayMoves[replayPos-1].from, to:replayMoves[replayPos-1].to} : null;
+  sel=null; legalTargets=[];
+  gameOver = replayPos>0 && !hasAnyLegalMove(board,turn);
+  matedKing = gameOver ? findKing(board,turn) : null;
+  render(); renderRecord();
+}
+/* dir=+1 前进 / -1 回退 */
+function replayStep(dir){
+  if(!replayActive) return;
+  const np=replayPos+dir;
+  if(np<0 || np>replayMoves.length){ if(dir>0) stopReplayTimer(); return; }
+  if(dir>0){
+    const m=replayMoves[replayPos];
+    if(board[m.to[0]][m.to[1]]) sndCapture(); else sndMove();
+  }
+  replayPos=np;
+  applyReplayPos();
+  updateReplayBar();
+}
+function updateReplayBar(){
+  document.getElementById('rbPos').textContent=`${replayPos}/${replayMoves.length}`;
+  const atStart=replayPos<=0, atEnd=replayPos>=replayMoves.length;
+  document.getElementById('rbStart').disabled=atStart;
+  document.getElementById('rbPrev').disabled=atStart;
+  document.getElementById('rbNext').disabled=atEnd;
+  document.getElementById('rbEnd').disabled=atEnd;
+  document.getElementById('rbPlay').disabled=atEnd;
+  if(atEnd) stopReplayTimer();
+}
+function stopReplayTimer(){
+  if(replayTimer){ clearInterval(replayTimer); replayTimer=null; }
+  const b=document.getElementById('rbPlay');
+  if(b) b.textContent='▶ 自动播放';
+}
+function startReplayTimer(){
+  stopReplayTimer();
+  const ms=parseInt(document.getElementById('rbSpeed').value,10)||1000;
+  replayTimer=setInterval(()=>replayStep(1), ms);
+  document.getElementById('rbPlay').textContent='⏸ 暂停';
+}
+document.getElementById('btnLoad').onclick=()=>document.getElementById('fileLoad').click();
+document.getElementById('fileLoad').onchange=function(){
+  const f=this.files[0]; this.value='';
+  if(!f) return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    let list;
+    try{ list=parseGameRecord(reader.result); }catch(e){ list=[]; }
+    if(!list.length){ alert('未找到棋谱坐标数据。\n请加载由本游戏"导出棋谱"生成的 TXT 文件。'); return; }
+    if(moves.length && !confirm('加载棋谱将放弃当前对局并进入回放模式，继续吗？')) return;
+    // 逐步校验：坐标有效、轮到该方、着法合法
+    let bd=initBoard(), sd=RED;
+    for(let i=0;i<list.length;i++){
+      const {from:[fr,fc],to:[tr,tc],side}=list[i];
+      const ok=[fr,fc,tr,tc].every(Number.isInteger)
+        && bd[fr] && bd[fr][fc] && sideOf(bd[fr][fc])===sd && side===sd
+        && legalMoves(bd,fr,fc).some(([rr,cc])=>rr===tr&&cc===tc);
+      if(!ok){ alert(`棋谱第 ${i+1} 步不合法（可能被修改过），无法加载`); return; }
+      list[i].san=moveToNotation(bd,fr,fc,tr,tc);   // 生成着法文本，供记谱面板显示
+      bd[tr][tc]=bd[fr][fc]; bd[fr][fc]=null;
+      sd = sd===RED?BLACK:RED;
+    }
+    // 校验通过，进入回放模式
+    stopReplayTimer();
+    replayActive=true; replayMoves=list; replayPos=0;
+    document.getElementById('replayBar').style.display='flex';
+    applyReplayPos(); updateReplayBar();
+  };
+  reader.readAsText(f);
+};
+document.getElementById('rbStart').onclick=()=>{ stopReplayTimer(); replayPos=0; applyReplayPos(); updateReplayBar(); };
+document.getElementById('rbPrev').onclick=()=>{ stopReplayTimer(); replayStep(-1); };
+document.getElementById('rbNext').onclick=()=>{ stopReplayTimer(); replayStep(1); };
+document.getElementById('rbEnd').onclick=()=>{ stopReplayTimer(); replayPos=replayMoves.length; applyReplayPos(); updateReplayBar(); };
+document.getElementById('rbPlay').onclick=()=>{ replayTimer ? stopReplayTimer() : startReplayTimer(); };
+document.getElementById('rbSpeed').onchange=()=>{ if(replayTimer) startReplayTimer(); };  // 播放中改间隔立即生效
+document.getElementById('rbExit').onclick=()=>restart();   // 退出回放并开新局
+
+/* ============ 启动 ============ */
+wrap.style.width=W+'px'; wrap.style.height=H+'px';
+drawBoard();
+if(!restoreGame()) restart();     // 有存档则恢复对局，否则开新局
+/* 对局进行中刷新/关闭页面时提示，防止误丢棋局 */
+window.addEventListener('beforeunload', e=>{
+  if(moves.length && !gameOver && !replayActive){
+    e.preventDefault(); e.returnValue='';
+  }
+});
+</script>
+</body>
+</html>
