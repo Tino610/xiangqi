@@ -69,7 +69,15 @@ const sandbox = {
 };
 sandbox.alert = msg => { sandbox.__alerts.push(String(msg)); };
 sandbox.confirm = () => true;
-sandbox.FileReader = function () { this.readAsText = () => {}; };
+/* FileReader 桩：readAsText 同步把 file._text 填入 result 并回调 onload，
+   供用例模拟"选择文件 → 解析棋谱"的完整导入链路 */
+sandbox.FileReader = function () {
+  this.result = undefined;
+  this.readAsText = (f) => {
+    this.result = f && f._text;
+    if (this.onload) this.onload();
+  };
+};
 sandbox.Blob = function (parts) { sandbox.__blobs.push(parts ? parts[0] : ''); };
 sandbox.URL = { createObjectURL: () => 'blob:test', revokeObjectURL() {} };
 

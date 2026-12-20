@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<htmllang="zh-CN" >
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -66,7 +66,7 @@
     box-shadow:0 10px 40px #000c; animation:pop .35s ease;
   }
   #overlay .card h2{ font-size:30px; margin-bottom:14px; letter-spacing:4px; }
-  @keyframes pop{ from{ transform:scale(.6); opacity:0; } to{ transform:scale(1); opacity:1; } }
+  @keyframes pop{ from{ transform:scale(.6); opacity:0; } to{ transform:scale(1); } }
   #main{ display:flex; gap:18px; align-items:flex-start; justify-content:center; flex-wrap:wrap; }
   #recordPanel{
     width:216px; max-height:624px; overflow-y:auto;
@@ -94,6 +94,28 @@
   }
   #rbPos{ color:#f5d9a8; min-width:56px; text-align:center; }
   button:disabled{ opacity:.35; cursor:default; }
+  /* 设置面板 */
+  #cfgOverlay{ position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:#000a; z-index:50; }
+  #cfgOverlay.show{ display:flex; }
+  #cfgOverlay .cfgCard{
+    background:#fdf6e3; color:#5a3a12; padding:20px 26px; border-radius:12px;
+    width:min(420px, 92vw); max-height:86vh; overflow-y:auto; box-shadow:0 12px 48px #000d;
+  }
+  #cfgOverlay h2{ font-size:20px; margin-bottom:10px; letter-spacing:6px; text-align:center; }
+  #cfgOverlay label{ display:block; margin:10px 0; font-size:14px; }
+  #cfgOverlay input[type=text], #cfgOverlay input[type=number], #cfgOverlay input[type=password],
+  #cfgOverlay select, #cfgOverlay textarea{
+    font-family:inherit; font-size:14px; width:100%; margin-top:4px; padding:6px 8px;
+    border:1px solid #b0906066; border-radius:6px; background:#fff; color:#333;
+  }
+  #cfgOverlay fieldset{ border:1px dashed #b0906088; border-radius:8px; padding:8px 12px; margin-top:10px; }
+  #cfgOverlay legend{ font-size:13px; padding:0 6px; }
+  #cfgOverlay .chk{ display:flex; align-items:center; gap:8px; }
+  #cfgOverlay .chk input{ width:auto; margin:0; }
+  #cfgOverlay details{ margin-top:8px; font-size:13px; }
+  #cfgOverlay summary{ cursor:pointer; }
+  #cfgOverlay .cfgBtns{ display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+  #cfgOverlay button{ background:#7a201511; border:1px solid #7a201555; color:#7a2015; }
   footer{ margin-top:14px; font-size:13px; color:#aaa; text-align:center; line-height:1.7; }
 </style>
 </head>
@@ -106,6 +128,7 @@
     <button id="btnSound">🔊 音效开</button>
     <button id="btnExport" title="导出文本棋谱（TXT），用于分享和存档">📤 导出棋谱</button>
     <button id="btnLoad" title="加载本游戏导出的 TXT 棋谱，单步或自动回放">📥 加载棋谱</button>
+    <button id="btnSettings" title="设置：昵称、音效与联机参数">⚙ 设置</button>
     <input type="file" id="fileLoad" accept=".txt,text/plain" style="display:none">
   </div>
   <div id="replayBar">
@@ -138,7 +161,43 @@
       <div id="recordList"><div class="empty">尚未走子</div></div>
     </div>
   </div>
-  <footer>红方先行，双方轮流走子在同一设备上对战。<br>规则：马腿、象眼、塞炮口、过河兵、白脸将（将帅不可照面）均已实现，被将军时必须应将；同一局面出现三次判和。<br>导出棋谱为 TXT 格式（含回放坐标）；"加载棋谱"可单步或自动回放对局，播放间隔可调。</footer>
+  <div id="cfgOverlay">
+    <div class="cfgCard">
+      <h2>设置</h2>
+      <label>昵称<input id="cfgName" type="text" maxlength="24" placeholder="你的昵称（联机预留）"></label>
+      <label class="chk"><input id="cfgSound" type="checkbox" checked>音效</label>
+      <div id="cfgNet" style="display:none"><!-- 联机参数：Phase 2 启用，Phase 1 隐藏 -->
+        <fieldset>
+          <legend>联机（开发中）</legend>
+          <label>连接模式
+            <select id="cfgMode">
+              <option value="manual">手动信令</option>
+              <option value="relay">中转信令</option>
+            </select>
+          </label>
+          <div id="cfgRelay" style="display:none">
+            <label>远端地址<input id="cfgHost" type="text" placeholder="ip 或域名"></label>
+            <label>端口<input id="cfgPort" type="number" min="1" max="65535" value="9001"></label>
+            <label>路径<input id="cfgPath" type="text" value="/"></label>
+            <label class="chk"><input id="cfgTls" type="checkbox">wss:// 加密</label>
+          </div>
+          <details>
+            <summary>高级（STUN / TURN）</summary>
+            <label>STUN（每行一条）<textarea id="cfgStun" rows="3" placeholder="stun:stun.example.org:3478"></textarea></label>
+            <label>TURN URL<input id="cfgTurnUrl" type="text"></label>
+            <label>TURN 用户<input id="cfgTurnUser" type="text"></label>
+            <label>TURN 密码<input id="cfgTurnPass" type="password"></label>
+          </details>
+        </fieldset>
+      </div>
+      <div class="cfgBtns">
+        <button id="cfgReset">恢复默认</button>
+        <button id="cfgSave">保存</button>
+        <button id="cfgClose">关闭</button>
+      </div>
+    </div>
+  </div>
+  <footer>红方先行，双方轮流走子在同一设备上对战。<br>规则：马腿、象眼、塞炮口、过河兵、白脸将（将帅不可照面）均已实现，被将军时必须应将；同一局面出现三次判和。<br>局面采用标准 FEN 编码，棋谱导出为 TXT（含 FEN 与坐标回放数据），旧版棋谱不再支持；"加载棋谱"可单步或自动回放，播放间隔可调。</footer>
 
 <script>
 "use strict";
@@ -150,11 +209,147 @@ const RED='r', BLACK='b';
 const CN_RED  = { k:'帥', a:'仕', b:'相', n:'馬', r:'車', c:'炮', p:'兵' };
 const CN_BLK  = { k:'將', a:'士', b:'象', n:'馬', r:'車', c:'砲', p:'卒' };
 
-let board, turn, sel, legalTargets, lastMove, gameOver, soundOn=true;
-let moves=[], matedKing=null;                        // 记谱列表 / 被绝杀的将帅位置
-let repCount={};                                     // 各局面(棋盘+走子方)出现次数，用于重复局面判和
-let moving=false;                                    // 棋子是否正在滑动（动画期间屏蔽点击）
-let replayMoves=[], replayPos=0, replayActive=false, replayTimer=null;  // 棋谱回放状态
+/* ============ 标准协议常量（设计见 PROTOCOL.md） ============ */
+const RECORD_FORMAT='xiangqi-game-v2';               // 对局记录格式
+const CONFIG_FORMAT='xiangqi-config-v1';             // 配置格式
+const RESULT_CODES=['1-0','0-1','1/2-1/2','*'];      // PGN 惯例结果码
+const INIT_FEN='rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1';
+const SAVE_KEY='xiangqi_save_v2';
+const SAVE_KEY_V1='xiangqi_save_v1';                 // 已淘汰：启动即清理，不迁移
+const CONFIG_KEY='xiangqi_config_v1';
+
+/* ============ 协议：FEN 与规范坐标串 ============ */
+/* FEN 6 字段：<局面> <走子方 w=红/b=黑> - - <半回合> <全回合>；rank 0（黑方底线）在前。
+   棋子字符大写红（K帥 A仕 B相 N馬 R車 C炮 P兵）、小写黑——与内部棋盘表示一致。 */
+function fenPosition(bd){
+  let s='';
+  for(let r=0;r<ROWS;r++){
+    let run=0;
+    for(let c=0;c<COLS;c++){
+      const p=bd[r][c];
+      if(!p){ run++; continue; }
+      if(run){ s+=run; run=0; }
+      s+=p;
+    }
+    if(run) s+=run;
+    if(r<ROWS-1) s+='/';
+  }
+  return s;
+}
+function sideToFen(s){ return s===RED?'w':'b'; }
+function fenToSide(t){
+  t=String(t).toLowerCase();
+  if(t==='w'||t==='r') return RED;                   // 宽容兼容 r=红
+  if(t==='b') return BLACK;
+  return null;
+}
+function boardToFen(bd,side){ return fenPosition(bd)+' '+sideToFen(side)+' - - 0 1'; }
+/* 局面指纹（判和/校验用）：FEN 局面字段 + 走子方，取代旧 posKey */
+function fenKey(bd,side){ return fenPosition(bd)+' '+sideToFen(side); }
+function parseFen(fen){
+  if(typeof fen!=='string') return null;
+  const parts=fen.trim().split(/\s+/);
+  if(parts.length<2) return null;
+  const side=fenToSide(parts[1]);
+  if(!side) return null;
+  const rows=parts[0].split('/');
+  if(rows.length!==ROWS) return null;
+  const valid=new Set(['K','A','B','N','R','C','P','k','a','b','n','r','c','p']);
+  const bd=[]; let kK=0, kk=0;
+  for(const row of rows){
+    const line=[];
+    for(const ch of row){
+      if(ch>='1'&&ch<='9'){ for(let i=0;i<+ch;i++) line.push(null); }
+      else if(valid.has(ch)){ line.push(ch); if(ch==='K') kK++; else if(ch==='k') kk++; }
+      else return null;
+    }
+    if(line.length!==COLS) return null;
+    bd.push(line);
+  }
+  if(kK!==1||kk!==1) return null;                    // 双方各恰一个将/帅
+  return { board:bd, side };
+}
+/* 规范坐标串：<起列><起行><止列><止行>；列 a-i = 0-8，行 0-9 = 0-9（0=黑方底线）。
+   如 红炮 (7,7)→(7,4) 记作 h7e7。风格与 UCI-象棋实现一致。 */
+function moveToStr(from,to){
+  return String.fromCharCode(97+from[1])+from[0]+String.fromCharCode(97+to[1])+to[0];
+}
+function moveFromStr(s){
+  if(typeof s!=='string') return null;
+  const m=s.match(/^([a-i])([0-9])([a-i])([0-9])$/);
+  if(!m) return null;
+  return { from:[+m[2], m[1].charCodeAt(0)-97], to:[+m[4], m[3].charCodeAt(0)-97] };
+}
+/* 连接码 base64url：手写实现，不依赖 atob/btoa（浏览器与测试沙箱通用）。
+   联机信令（Phase 2）用：XQ1:<base64url(JSON{v,t,sdp})> */
+const B64CH='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function b64urlEncode(str){
+  const bytes=[];
+  for(const ch of str){
+    const cp=ch.codePointAt(0);
+    if(cp<0x80) bytes.push(cp);
+    else if(cp<0x800) bytes.push(0xC0|(cp>>6), 0x80|(cp&63));
+    else if(cp<0x10000) bytes.push(0xE0|(cp>>12), 0x80|((cp>>6)&63), 0x80|(cp&63));
+    else bytes.push(0xF0|(cp>>18), 0x80|((cp>>12)&63), 0x80|((cp>>6)&63), 0x80|(cp&63));
+  }
+  let out='';
+  for(let i=0;i<bytes.length;i+=3){
+    const b0=bytes[i], b1=bytes[i+1], b2=bytes[i+2];
+    out+=B64CH[b0>>2];
+    out+=B64CH[((b0&3)<<4)|((b1===undefined)?0:(b1>>4))];
+    out+=(b1===undefined)?'':B64CH[((b1&15)<<2)|((b2===undefined)?0:(b2>>6))];
+    out+=(b2===undefined)?'':B64CH[b2&63];
+  }
+  return out.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+let B64IDX=null;
+function b64urlDecode(s){
+  if(!B64IDX){ B64IDX={}; for(let i=0;i<B64CH.length;i++) B64IDX[B64CH[i]]=i; }
+  s=String(s).replace(/-/g,'+').replace(/_/g,'/');
+  const pad=(4-(s.length%4))%4;
+  s+='===='.slice(0,pad);
+  const bytes=[];
+  for(let i=0;i<s.length;i+=4){
+    const q=[];
+    for(let j=0;j<4;j++){
+      const ch=s[i+j];
+      if(ch==='=') q.push(-1);
+      else{ const v=B64IDX[ch]; if(v===undefined) return null; q.push(v); }
+    }
+    if(q[1]===-1) return null;                       // 每组至少两个有效字符
+    const n=(q[0]<<18)|(q[1]<<12)|((q[2]===-1?0:q[2])<<6)|(q[3]===-1?0:q[3]);
+    bytes.push((n>>16)&255);
+    if(q[2]!==-1) bytes.push((n>>8)&255);
+    if(q[3]!==-1) bytes.push(n&255);
+  }
+  let out='', i=0;                                   // UTF-8 解码
+  while(i<bytes.length){
+    const b0=bytes[i++]; let cp;
+    if(b0<0x80) cp=b0;
+    else if((b0&0xE0)===0xC0) cp=((b0&0x1F)<<6)|(bytes[i++]&0x3F);
+    else if((b0&0xF0)===0xE0) cp=((b0&0x0F)<<12)|((bytes[i++]&0x3F)<<6)|(bytes[i++]&0x3F);
+    else cp=((b0&0x07)<<18)|((bytes[i++]&0x3F)<<12)|((bytes[i++]&0x3F)<<6)|(bytes[i++]&0x3F);
+    out+=String.fromCodePoint(cp);
+  }
+  return out;
+}
+function encodeConnCode(t,sdp){ return 'XQ1:'+b64urlEncode(JSON.stringify({v:1,t,sdp})); }
+function decodeConnCode(code){
+  const s=String(code||'').trim();
+  if(!s) return null;
+  if(/^v=0/.test(s)) return { raw:true, t:null, sdp:s };   // 原始 SDP：offer/answer 由本地角色决定
+  if(!s.startsWith('XQ1:')) return null;
+  const json=b64urlDecode(s.slice(4));
+  if(json===null) return null;
+  let obj; try{ obj=JSON.parse(json); }catch(e){ return null; }
+  if(!obj||obj.v!==1||typeof obj.sdp!=='string'||!obj.sdp) return null;
+  if(obj.t!=='offer'&&obj.t!=='answer') return null;
+  return { raw:false, t:obj.t, sdp:obj.sdp };
+}
+
+/* ============ UI 状态（对局状态归 Engine 所有） ============ */
+let sel=null, legalTargets=[], moving=false, soundOn=true;
+let replayRec=null, replayList=[], replayPos=0, replayActive=false, replayTimer=null;
 const CN_NUM=['一','二','三','四','五','六','七','八','九'];
 // 记谱专用棋子名（常用简体写法，与棋盘上的繁体棋子字面不同但约定俗成）
 const NOTATION_NAME={
@@ -264,14 +459,7 @@ function drawBoard(){
 }
 
 /* ============ 初始局面 ============ */
-function initBoard(){
-  const b=Array.from({length:ROWS},()=>Array(COLS).fill(null));
-  const back='rnbakabnr';
-  for(let c=0;c<COLS;c++){ b[0][c]=back[c]; b[9][c]=back[c].toUpperCase(); }
-  b[2][1]='c'; b[2][7]='c'; b[7][1]='C'; b[7][7]='C';
-  for(let c=0;c<COLS;c+=2){ b[3][c]='p'; b[6][c]='P'; }
-  return b;
-}
+function initBoard(){ return parseFen(INIT_FEN).board; }
 const sideOf=p=>p?p.toUpperCase()===p?RED:BLACK:null;
 const inBoard=(r,c)=>r>=0&&r<ROWS&&c>=0&&c<COLS;
 
@@ -390,12 +578,6 @@ function hasAnyLegalMove(bd,side){
   }
   return false;
 }
-/* 局面指纹（棋盘+走子方），用于重复局面判和 */
-function posKey(bd,side){
-  let s=side;
-  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++) s+=bd[r][c]||'.';
-  return s;
-}
 
 /* ============ 中文记谱 ============ */
 /* 标准中文记谱：红方用汉字数字（九→一，从红方右侧起），黑方用阿拉伯数字（1→9，从黑方右侧起）。
@@ -436,6 +618,162 @@ function moveToNotation(bd, fr, fc, tr, tc){
   return head+(fwd?'进':'退')+fileOf(tc);           // 斜线（马相仕）：记目标纵线
 }
 
+/* ============ 对局引擎（纯逻辑状态机，不含 DOM） ============
+   API 与 C++ 版 core::Game 对齐（tryMove/undo/reset/loadFen/addListener），
+   联机时服务器可跑同一引擎做权威校验。UI 只负责渲染与输入。 */
+/* 从起始棋盘重放 list 的前 n 步，得到局面（悔棋/回放共用） */
+function boardAfterMoves(startBd,list,n){
+  const bd=startBd.map(row=>row.slice());
+  for(let i=0;i<n;i++){
+    const m=list[i];
+    bd[m.to[0]][m.to[1]]=bd[m.from[0]][m.from[1]];
+    bd[m.from[0]][m.from[1]]=null;
+  }
+  return bd;
+}
+class Engine {
+  constructor(){ this._ls=[]; this.reset(INIT_FEN); }
+  addListener(fn){ this._ls.push(fn); }
+  removeListener(fn){ const i=this._ls.indexOf(fn); if(i>=0) this._ls.splice(i,1); }
+  _notify(){ for(const fn of this._ls) fn(this); }
+
+  /* 开新局：startFen 缺省为初始局面；非法 FEN 返回 false */
+  reset(startFen){
+    const pf=parseFen(startFen||INIT_FEN);
+    if(!pf) return false;
+    this.startFen=boardToFen(pf.board,pf.side);
+    this.side0=pf.side;
+    this.board=pf.board;
+    this.turn=pf.side;
+    this.moves=[]; this.repCount={}; this.repCount[fenKey(this.board,this.turn)]=1;
+    this.lastMove=null; this.gameOver=false; this.matedKing=null;
+    this.result='*'; this.endKind=null; this.winner=null;
+    this._notify();
+    return true;
+  }
+  /* 替换棋盘与走子方（回放/自定义局面用）：清空着法表与派生状态 */
+  setPosition(bd,side){
+    this.startFen=boardToFen(bd,side);
+    this.side0=side;
+    this.board=bd; this.turn=side;
+    this.moves=[]; this.repCount={}; this.repCount[fenKey(bd,side)]=1;
+    this.lastMove=null; this.gameOver=false; this.matedKing=null;
+    this.result='*'; this.endKind=null; this.winner=null;
+    this._notify();
+  }
+  fen(){ return boardToFen(this.board,this.turn); }
+  legalTargets(from){
+    const p=this.board[from[0]][from[1]];
+    if(!p) return [];
+    return legalMoves(this.board,from[0],from[1]);
+  }
+  /* 走子：mv 为坐标串（'h7e7'）或 {from,to}。
+     成功返回 {ok:true, text, suffix, captured, mover, check, endKind}；
+     失败返回 {ok:false, reason}（badmove/nopiece/wrongturn/illegal/over）。 */
+  applyMove(mv){
+    if(this.gameOver) return {ok:false,reason:'over'};
+    const pos = typeof mv==='string' ? moveFromStr(mv)
+              : (mv && Array.isArray(mv.from) && Array.isArray(mv.to) ? mv : null);
+    if(!pos) return {ok:false,reason:'badmove'};
+    const [fr,fc]=pos.from, [tr,tc]=pos.to;
+    if(!inBoard(fr,fc)||!inBoard(tr,tc)) return {ok:false,reason:'badmove'};
+    const p=this.board[fr][fc];
+    if(!p) return {ok:false,reason:'nopiece'};
+    if(sideOf(p)!==this.turn) return {ok:false,reason:'wrongturn'};
+    if(!legalMoves(this.board,fr,fc).some(([rr,cc])=>rr===tr&&cc===tc)) return {ok:false,reason:'illegal'};
+    const note=moveToNotation(this.board,fr,fc,tr,tc);   // 记谱必须在走子之前
+    const captured=this.board[tr][tc]||null;
+    const mover=this.turn;
+    this.board[tr][tc]=p; this.board[fr][fc]=null;
+    this.lastMove={from:[fr,fc],to:[tr,tc]};
+    this.turn = this.turn===RED?BLACK:RED;
+    let suffix='';
+    if(!hasAnyLegalMove(this.board,this.turn)){          // 对方无合法着法：绝杀/困毙
+      this.gameOver=true;
+      this.matedKing=findKing(this.board,this.turn);
+      this.endKind = inCheck(this.board,this.turn) ? 'checkmate' : 'stalemate';
+      this.winner = this.turn===RED?BLACK:RED;
+      this.result = this.winner===RED?'1-0':'0-1';
+      suffix = this.endKind==='checkmate'?'（绝杀）':'（困毙）';
+    }else if(inCheck(this.board,this.turn)){
+      suffix='（将军）';
+    }
+    const key=fenKey(this.board,this.turn);              // 重复局面判和：同一局面第三次出现
+    this.repCount[key]=(this.repCount[key]||0)+1;
+    if(!this.gameOver && this.repCount[key]>=3){
+      this.gameOver=true; this.endKind='repetition'; this.winner=null; this.result='1/2-1/2';
+      suffix='（重复判和）';
+    }
+    this.moves.push({ mv:moveToStr([fr,fc],[tr,tc]), side:mover, from:[fr,fc], to:[tr,tc],
+                      key, text:note+suffix, captured });
+    this._notify();
+    return { ok:true, text:note+suffix, suffix, captured, mover,
+             check:!this.gameOver && inCheck(this.board,this.turn),
+             endKind:this.gameOver?this.endKind:null };
+  }
+  /* 悔棋：从起始局面重放重建（步数无上限），同步回退重复计数与派生状态 */
+  undo(){
+    if(!this.moves.length) return false;
+    const last=this.moves[this.moves.length-1];
+    if(this.repCount[last.key]>0){
+      this.repCount[last.key]--;
+      if(this.repCount[last.key]<=0) delete this.repCount[last.key];
+    }
+    this.moves.pop();
+    const base=parseFen(this.startFen);
+    this.board=boardAfterMoves(base.board,this.moves,this.moves.length);
+    this.turn = this.moves.length%2===0 ? this.side0 : (this.side0===RED?BLACK:RED);
+    this.lastMove = this.moves.length ? {from:this.moves[this.moves.length-1].from, to:this.moves[this.moves.length-1].to} : null;
+    this.gameOver=false; this.matedKing=null; this.result='*'; this.endKind=null; this.winner=null;
+    this._notify();
+    return true;
+  }
+  /* 序列化为标准对局记录（存档/导出/联机同步共用） */
+  toRecord(){
+    return { format:RECORD_FORMAT, startFen:this.startFen,
+             moves:this.moves.map(m=>m.mv), result:this.result,
+             meta:{ date:new Date().toISOString().slice(0,10) } };
+  }
+  /* 导入对局记录：校验 + 重放，失败返回 false */
+  loadRecord(rec){
+    if(!validRecord(rec)) return false;
+    const st=replayFrom(rec.startFen,rec.moves);
+    if(!st) return false;
+    this.startFen=st.startFen; this.side0=st.side0;
+    this.board=st.board; this.turn=st.turn;
+    this.moves=st.moves; this.repCount=st.repCount; this.lastMove=st.lastMove;
+    this.gameOver=st.gameOver; this.matedKing=st.matedKing;
+    this.result=st.result; this.endKind=st.endKind; this.winner=st.winner;
+    this._notify();
+    return true;
+  }
+}
+const engine=new Engine();
+
+/* 从起始局面逐步重放校验：任一步非法（或终局后仍有着法）返回 null */
+function replayFrom(startFen,mvList){
+  const eng=new Engine();
+  if(!eng.reset(startFen)) return null;
+  if(!Array.isArray(mvList)) return null;
+  for(const mv of mvList){
+    const r=eng.applyMove(mv);
+    if(!r.ok) return null;
+  }
+  return eng;
+}
+/* 记录校验：格式、FEN、着法串、逐步重放合法性、result 与重放推演一致（防篡改） */
+function validRecord(rec){
+  if(!rec||typeof rec!=='object'||rec.format!==RECORD_FORMAT) return false;
+  if(!parseFen(rec.startFen)) return false;
+  if(!Array.isArray(rec.moves)) return false;
+  for(const mv of rec.moves) if(!moveFromStr(mv)) return false;
+  if(rec.result!=null && RESULT_CODES.indexOf(rec.result)<0) return false;
+  const st=replayFrom(rec.startFen,rec.moves);
+  if(!st) return false;
+  if((rec.result||'*')!==st.result) return false;
+  return true;
+}
+
 /* ============ 渲染 ============ */
 const wrap=document.getElementById('boardWrap');
 function px(r,c){ return [MG+c*CELL-26, MG+r*CELL-26]; } // 棋子 52px
@@ -450,8 +788,9 @@ function clearPieceEls(){
 }
 function rebuildPieces(){ clearPieceEls(); render(); }
 function render(){
+  const bd=engine.board;
   for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
-    const p=board[r][c]; let el=pieceEls[r][c];
+    const p=bd[r][c]; let el=pieceEls[r][c];
     if(!p){ if(el){ el.remove(); pieceEls[r][c]=null; } continue; }
     const side=sideOf(p);
     if(!el){
@@ -462,36 +801,36 @@ function render(){
       pieceEls[r][c]=el; wrap.appendChild(el);
     }
     el.onclick=()=>onCell(r,c);   // 元素会被复用，点击闭包需每次绑定到当前格子
+    const lm=engine.lastMove;
     el.classList.toggle('sel', !!(sel&&sel[0]===r&&sel[1]===c));
-    el.classList.toggle('lastmove', !!(lastMove&&((lastMove.from[0]===r&&lastMove.from[1]===c)||(lastMove.to[0]===r&&lastMove.to[1]===c))));
-    el.classList.toggle('mated', !!(matedKing&&matedKing[0]===r&&matedKing[1]===c));
+    el.classList.toggle('lastmove', !!(lm&&((lm.from[0]===r&&lm.from[1]===c)||(lm.to[0]===r&&lm.to[1]===c))));
+    el.classList.toggle('mated', !!(engine.matedKing&&engine.matedKing[0]===r&&engine.matedKing[1]===c));
   }
   wrap.querySelectorAll('.mark').forEach(e=>e.remove());
   if(sel){
     for(const[rr,cc]of legalTargets){
       const m=document.createElement('div');
-      m.className='mark '+(board[rr][cc]?'capRing':'moveDot');
+      m.className='mark '+(bd[rr][cc]?'capRing':'moveDot');
       const[x,y]=px(rr,cc); m.style.left=x+'px'; m.style.top=y+'px';
       m.onclick=()=>onCell(rr,cc);
       wrap.appendChild(m);
     }
   }
-  const dotColor = turn===RED?'#e74c3c':'#333';
+  const dotColor = engine.turn===RED?'#e74c3c':'#333';
   document.getElementById('status').innerHTML =
-    gameOver ? '对局结束'
-    : `<span class="dot" style="background:${dotColor}"></span>${turn===RED?'红方走棋':'黑方走棋'}${inCheck(board,turn)?' ⚠️ 将军!':''}`;
+    engine.gameOver ? '对局结束'
+    : `<span class="dot" style="background:${dotColor}"></span>${engine.turn===RED?'红方走棋':'黑方走棋'}${inCheck(bd,engine.turn)?' ⚠️ 将军!':''}`;
 }
 
 /* 记谱面板：每行一个回合，左红右黑（回放模式下显示已回放的部分） */
 function renderRecord(){
-  const list = replayActive ? replayMoves.slice(0,replayPos) : moves;
+  const list = replayActive ? replayList.slice(0,replayPos) : engine.moves;
   const el=document.getElementById('recordList');
   if(!list.length){ el.innerHTML='<div class="empty">尚未走子</div>'; return; }
   let html='';
-  const txt=m=>m?(m.text||m.san||''):'';
   for(let i=0;i<list.length;i+=2){
     const a=list[i], b=list[i+1];
-    html+=`<div class="mv"><span class="no">${i/2+1}.</span><span class="rd">${txt(a)}</span><span class="bk">${txt(b)}</span></div>`;
+    html+=`<div class="mv"><span class="no">${i/2+1}.</span><span class="rd">${a.text}</span><span class="bk">${b?b.text:''}</span></div>`;
   }
   el.innerHTML=html;
   const panel=document.getElementById('recordPanel');
@@ -500,23 +839,30 @@ function renderRecord(){
 
 /* ============ 交互 ============ */
 function onCell(r,c){
-  if(gameOver||replayActive||moving) return;   // 回放模式下禁止手动走子；滑动动画期间忽略点击
-  const p=board[r][c];
+  if(engine.gameOver||replayActive||moving) return;   // 回放模式下禁止手动走子；滑动动画期间忽略点击
+  const p=engine.board[r][c];
   if(sel){
     if(sel[0]===r&&sel[1]===c){ sel=null; legalTargets=[]; render(); return; }  // 再点已选中的棋子=取消选择
     if(legalTargets.some(([rr,cc])=>rr===r&&cc===c)){ doMove(sel[0],sel[1],r,c); return; }
-    if(p&&sideOf(p)===turn){ sel=[r,c]; legalTargets=legalMoves(board,r,c); sndSelect(); render(); return; }
+    if(p&&sideOf(p)===engine.turn){ sel=[r,c]; legalTargets=engine.legalTargets(sel); sndSelect(); render(); return; }
     sel=null; legalTargets=[]; render(); return;
   }
-  if(p&&sideOf(p)===turn){ sel=[r,c]; legalTargets=legalMoves(board,r,c); sndSelect(); render(); }
+  if(p&&sideOf(p)===engine.turn){ sel=[r,c]; legalTargets=engine.legalTargets(sel); sndSelect(); render(); }
+}
+
+/* 结果码 → 中文结算文案（UI 显示用） */
+function endLabel(result,endKind,winner){
+  if(result==='1/2-1/2') return '和棋！同一局面出现三次';
+  if(result==='1-0'||result==='0-1'){
+    const win=winner===RED?'红方胜！':'黑方胜！';
+    return (endKind==='stalemate'?'困毙！':'绝杀！')+' '+win;
+  }
+  return '进行中';
 }
 
 function doMove(fr,fc,tr,tc){
-  const note=moveToNotation(board,fr,fc,tr,tc);   // 走子前先记谱
-  const captured=board[tr][tc];
-  board[tr][tc]=board[fr][fc]; board[fr][fc]=null;
-  lastMove={from:[fr,fc],to:[tr,tc]};
-  sel=null; legalTargets=[];
+  const r=engine.applyMove(moveToStr([fr,fc],[tr,tc]));
+  if(!r.ok) return;                                    // UI 只会提供合法着法，此为兜底
   /* 滑动动画：把棋子的 DOM 元素直接挪到目标格（CSS transition 负责滑动），
      被吃棋子缩小淡出；动画期间用 moving 屏蔽点击 */
   const movedEl=pieceEls[fr][fc]; pieceEls[fr][fc]=null;
@@ -529,140 +875,171 @@ function doMove(fr,fc,tr,tc){
     moving=true;
     setTimeout(()=>{ moving=false; movedEl.style.zIndex=''; },200);
   }
-  if(captured) sndCapture(); else sndMove();
-  const mover=turn;                                // 走这一步的一方
-  turn = turn===RED?BLACK:RED;
-  let suffix='';
-  // 自动绝杀判定：对方无任何合法着法
-  if(!hasAnyLegalMove(board,turn)){
-    gameOver=true;
-    matedKing=findKing(board,turn);                // 高亮被困死的将/帅
-    const winner = turn===RED? '黑方胜！':'红方胜！';
-    const mated = inCheck(board,turn);
-    suffix = mated?'（绝杀）':'（困毙）';
-    document.getElementById('ovTitle').textContent = (mated?'绝杀！':'困毙！')+' '+winner;
-    document.getElementById('overlay').classList.add('show');
-    sndWin();
-  }else if(inCheck(board,turn)){
-    suffix='（将军）';
-    sndCheck();
-  }
-  // 重复局面判和：同一局面（棋盘+走子方）第三次出现即判和
-  const key=posKey(board,turn);
-  repCount[key]=(repCount[key]||0)+1;
-  if(!gameOver && repCount[key]>=3){
-    gameOver=true;
-    suffix='（重复判和）';
-    document.getElementById('ovTitle').textContent='和棋！同一局面出现三次';
+  if(engine.gameOver) sndWin();
+  else if(r.check) sndCheck();
+  else if(r.captured) sndCapture(); else sndMove();
+  if(engine.gameOver){
+    document.getElementById('ovTitle').textContent=endLabel(engine.result,engine.endKind,engine.winner);
     document.getElementById('overlay').classList.add('show');
   }
-  moves.push({ text:note+suffix, side:mover, from:[fr,fc], to:[tr,tc], key });
-  renderRecord();
-  render();
-  saveGame();
+  sel=null; legalTargets=[];
+  renderRecord(); render(); saveGame();
 }
 
-/* ============ 对局自动存档（刷新/关闭不丢失） ============ */
-const SAVE_KEY='xiangqi_save_v1';
+/* ============ 持久化（v2：存档即对局记录；v1 已淘汰） ============ */
 function saveGame(){
-  try{
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
-      board, turn, lastMove, gameOver, matedKing, moves,
-      result: gameOver ? document.getElementById('ovTitle').textContent : ''
-    }));
-  }catch(e){}
-}
-/* 校验存档数据结构，防止损坏/被篡改的存档破坏对局 */
-function validSave(s){
-  if(!s || typeof s!=='object') return false;
-  if(!Array.isArray(s.board) || s.board.length!==ROWS) return false;
-  const validChars=new Set(['K','A','B','N','R','C','P','k','a','b','n','r','c','p',null]);
-  let kings=0;
-  for(const row of s.board){
-    if(!Array.isArray(row) || row.length!==COLS) return false;
-    for(const p of row){
-      if(!validChars.has(p)) return false;
-      if(p==='K'||p==='k') kings++;
-    }
-  }
-  if(kings!==2) return false;                       // 合法对局双方各只有一个将/帅
-  if(s.turn!==RED && s.turn!==BLACK) return false;
-  if(!Array.isArray(s.moves)) return false;
-  for(const m of s.moves){
-    if(!m || !Array.isArray(m.from) || !Array.isArray(m.to)
-       || ![m.from[0],m.from[1],m.to[0],m.to[1]].every(Number.isInteger)
-       || !inBoard(m.from[0],m.from[1]) || !inBoard(m.to[0],m.to[1])) return false;
-  }
-  if(s.lastMove!=null && (!s.lastMove || !Array.isArray(s.lastMove.from) || !Array.isArray(s.lastMove.to))) return false;
-  if(s.matedKing!=null && (!Array.isArray(s.matedKing) || s.matedKing.length!==2)) return false;
-  return true;
+  try{ localStorage.setItem(SAVE_KEY, JSON.stringify(engine.toRecord())); }catch(e){}
 }
 function restoreGame(){
   try{
+    localStorage.removeItem(SAVE_KEY_V1);              // 旧版存档：清理，不迁移
     const raw=localStorage.getItem(SAVE_KEY);
     if(!raw) return false;
-    const s=JSON.parse(raw);
-    if(!validSave(s)) return false;
-    board=s.board; turn=s.turn; lastMove=s.lastMove||null;
-    moves=s.moves;
-    matedKing=s.matedKing||null; gameOver=!!s.gameOver;
-    sel=null; legalTargets=[];
-    /* 从初始局面重放，重建重复局面计数（旧档着法没有 key，顺带补上） */
-    repCount={};
-    const bd=initBoard();
-    repCount[posKey(bd,RED)]=1;
-    for(let i=0;i<moves.length;i++){
-      const m=moves[i];
-      bd[m.to[0]][m.to[1]]=bd[m.from[0]][m.from[1]]; bd[m.from[0]][m.from[1]]=null;
-      m.key=m.key||posKey(bd, i%2===0?BLACK:RED);
-      repCount[m.key]=(repCount[m.key]||0)+1;
-    }
+    const rec=JSON.parse(raw);
+    if(!validRecord(rec)) return false;
+    if(!engine.loadRecord(rec)) return false;
+    sel=null; legalTargets=[]; moving=false;
     renderRecord(); rebuildPieces();
-    if(gameOver){                           // 恢复已结束的对局：重新弹出结算
-      document.getElementById('ovTitle').textContent=s.result||'对局结束';
+    if(engine.gameOver){                               // 恢复已结束的对局：重新弹出结算
+      document.getElementById('ovTitle').textContent=endLabel(engine.result,engine.endKind,engine.winner);
       document.getElementById('overlay').classList.add('show');
     }
     return true;
   }catch(e){ return false; }
 }
 
+/* ============ 配置（xiangqi_config_v1；net 区 Phase 2 启用） ============ */
+const DEFAULT_CONFIG={
+  format:CONFIG_FORMAT,
+  player:{ name:'' },
+  net:{
+    mode:'manual',              // manual=手动信令 | relay=中转信令（预留扩展）
+    relayHost:'',
+    relayPort:9001,
+    relayPath:'/',
+    relayTLS:false,
+    stunUrls:[],
+    turnUrl:'', turnUser:'', turnPass:''
+  },
+  sound:true
+};
+function validConfig(c){
+  if(!c||typeof c!=='object'||c.format!==CONFIG_FORMAT) return false;
+  if(!c.player||typeof c.player.name!=='string') return false;
+  const n=c.net;
+  if(!n||typeof n!=='object') return false;
+  if(n.mode!=='manual'&&n.mode!=='relay') return false;
+  if(typeof n.relayHost!=='string') return false;
+  if(!Number.isInteger(n.relayPort)||n.relayPort<1||n.relayPort>65535) return false;
+  if(typeof n.relayPath!=='string') return false;
+  if(typeof n.relayTLS!=='boolean') return false;
+  if(!Array.isArray(n.stunUrls)||!n.stunUrls.every(x=>typeof x==='string')) return false;
+  if(typeof n.turnUrl!=='string'||typeof n.turnUser!=='string'||typeof n.turnPass!=='string') return false;
+  if(typeof c.sound!=='boolean') return false;
+  return true;
+}
+function loadConfig(){
+  try{
+    const c=JSON.parse(localStorage.getItem(CONFIG_KEY));
+    if(validConfig(c)) return c;
+  }catch(e){}
+  return JSON.parse(JSON.stringify(DEFAULT_CONFIG));   // 深拷贝默认值
+}
+function saveConfig(){
+  try{ localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); }catch(e){}
+}
+let config=loadConfig();
+function applySoundConfig(){
+  soundOn=config.sound;
+  document.getElementById('btnSound').textContent=soundOn?'🔊 音效开':'🔇 音效关';
+  document.getElementById('cfgSound').checked=soundOn;
+}
+function updateNetVisibility(){
+  document.getElementById('cfgRelay').style.display =
+    document.getElementById('cfgMode').value==='relay' ? '' : 'none';
+}
+function configToForm(c){
+  document.getElementById('cfgName').value=c.player.name;
+  document.getElementById('cfgSound').checked=c.sound;
+  document.getElementById('cfgMode').value=c.net.mode;
+  document.getElementById('cfgHost').value=c.net.relayHost;
+  document.getElementById('cfgPort').value=String(c.net.relayPort);
+  document.getElementById('cfgPath').value=c.net.relayPath;
+  document.getElementById('cfgTls').checked=c.net.relayTLS;
+  document.getElementById('cfgStun').value=c.net.stunUrls.join('\n');
+  document.getElementById('cfgTurnUrl').value=c.net.turnUrl;
+  document.getElementById('cfgTurnUser').value=c.net.turnUser;
+  document.getElementById('cfgTurnPass').value=c.net.turnPass;
+  updateNetVisibility();
+}
+function readFormToConfig(){
+  const port=parseInt(document.getElementById('cfgPort').value,10);
+  const c={
+    format:CONFIG_FORMAT,
+    player:{ name:document.getElementById('cfgName').value.trim().slice(0,24) },
+    net:{
+      mode:document.getElementById('cfgMode').value==='relay'?'relay':'manual',
+      relayHost:document.getElementById('cfgHost').value.trim(),
+      relayPort:port,
+      relayPath:document.getElementById('cfgPath').value.trim()||'/',
+      relayTLS:document.getElementById('cfgTls').checked,
+      stunUrls:document.getElementById('cfgStun').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),
+      turnUrl:document.getElementById('cfgTurnUrl').value.trim(),
+      turnUser:document.getElementById('cfgTurnUser').value.trim(),
+      turnPass:document.getElementById('cfgTurnPass').value
+    },
+    sound:document.getElementById('cfgSound').checked
+  };
+  return validConfig(c)? c : null;
+}
+document.getElementById('btnSettings').onclick=()=>{
+  configToForm(config);
+  document.getElementById('cfgOverlay').classList.add('show');
+};
+document.getElementById('cfgMode').onchange=updateNetVisibility;
+document.getElementById('cfgClose').onclick=()=>document.getElementById('cfgOverlay').classList.remove('show');
+document.getElementById('cfgOverlay').onclick=function(e){ if(e.target===this) this.classList.remove('show'); };
+document.getElementById('cfgSave').onclick=()=>{
+  const c=readFormToConfig();
+  if(!c){ alert('配置无效：请检查端口（1-65535）等字段'); return; }
+  config=c; saveConfig(); applySoundConfig();
+  document.getElementById('cfgOverlay').classList.remove('show');
+};
+document.getElementById('cfgReset').onclick=()=>{
+  config=JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  saveConfig(); configToForm(config); applySoundConfig();
+};
+
 /* ============ 控制按钮 ============ */
+/* 开新局：复位引擎与 UI 状态、退出回放、清除存档 */
 function restart(){
-  stopReplayTimer();                          // 退出回放模式
-  replayActive=false; replayMoves=[]; replayPos=0;
+  stopReplayTimer();                                // 退出回放模式
+  replayActive=false; replayRec=null; replayList=[]; replayPos=0;
   document.getElementById('replayBar').style.display='none';
-  board=initBoard(); turn=RED; sel=null; legalTargets=[]; lastMove=null;
-  gameOver=false; moves=[]; matedKing=null; moving=false;
-  repCount={}; repCount[posKey(board,turn)]=1;     // 初始局面记为出现一次
-  try{ localStorage.removeItem(SAVE_KEY); }catch(e){}   // 开新局即清除存档
+  engine.reset(INIT_FEN);                           // 棋盘/回合/重复计数/派生状态全部复位
+  sel=null; legalTargets=[]; moving=false;
   document.getElementById('overlay').classList.remove('show');
+  try{ localStorage.removeItem(SAVE_KEY); }catch(e){}   // 开新局即清除存档
   renderRecord();
   rebuildPieces();
 }
 document.getElementById('btnRestart').onclick=()=>{ restart(); sndSelect(); };
 document.getElementById('btnUndo').onclick=()=>{
   if(replayActive){ stopReplayTimer(); replayStep(-1); return; }  // 回放中悔棋=回退一步
-  if(!moves.length) return;
-  const lastKey=moves[moves.length-1].key;         // 同步回退重复局面计数
-  if(lastKey && repCount[lastKey]>0){
-    repCount[lastKey]--;
-    if(repCount[lastKey]<=0) delete repCount[lastKey];
-  }
-  moves.pop();
-  board=boardAfterMoves(moves,moves.length);       // 从初始局面重放重建棋盘（悔棋步数无上限）
-  turn = moves.length%2===0 ? RED : BLACK;
-  lastMove = moves.length ? {from:moves[moves.length-1].from, to:moves[moves.length-1].to} : null;
-  matedKing=null; sel=null; legalTargets=[]; gameOver=false; moving=false;   // 同步回退记谱与绝杀高亮
+  if(!engine.moves.length) return;
+  engine.undo();                                 // 重放重建，同步回退重复计数/回合/上一步
+  sel=null; legalTargets=[]; moving=false;
   document.getElementById('overlay').classList.remove('show');
   sndMove(); renderRecord(); rebuildPieces(); saveGame();
 };
 document.getElementById('btnSound').onclick=function(){
-  soundOn=!soundOn;
+  soundOn=!soundOn; config.sound=soundOn; saveConfig();
   this.textContent=soundOn?'🔊 音效开':'🔇 音效关';
+  document.getElementById('cfgSound').checked=soundOn;
   if(soundOn) sndSelect();
 };
 
-/* ============ 棋谱导出（TXT） ============ */
+/* ============ 棋谱导出（TXT：记谱 + FEN/MOVES/RESULT 数据块） ============ */
 function downloadFile(name, content, type){
   const blob=new Blob([content],{type});
   const url=URL.createObjectURL(blob);
@@ -675,86 +1052,91 @@ function timeStamp(){
   const d=new Date(), p=n=>String(n).padStart(2,'0');
   return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 }
-function resultText(){
-  return gameOver ? document.getElementById('ovTitle').textContent : '进行中';
-}
 document.getElementById('btnExport').onclick=()=>{
-  let list, resLine;
+  let startFen, mvList, list, resLine, resultCode;
   if(replayActive){
     /* 回放模式下导出当前加载的棋谱，而不是内存里的旧对局 */
-    if(!replayMoves.length){ alert('当前回放没有棋谱'); return; }
-    list=replayMoves;
-    const bd=boardAfterMoves(replayMoves,replayMoves.length);
-    const side=replayMoves.length%2===0?RED:BLACK;
-    resLine = !hasAnyLegalMove(bd,side)
-      ? ((inCheck(bd,side)?'绝杀！':'困毙！')+' '+(side===RED?'黑方胜！':'红方胜！'))
-      : '棋谱回放（未分胜负）';
+    if(!replayList.length){ alert('当前回放没有棋谱'); return; }
+    startFen=replayRec.startFen; mvList=replayRec.moves; list=replayList;
+    resultCode=replayRec.result;
+    resLine = resultCode==='*' ? '棋谱回放（未分胜负）'
+                               : endLabel(resultCode,replayRec.endKind,replayRec.winner);
   }else{
-    if(!moves.length){ alert('还没有走子，暂无棋谱可导出'); return; }
-    list=moves; resLine=resultText();
+    if(!engine.moves.length){ alert('还没有走子，暂无棋谱可导出'); return; }
+    startFen=engine.startFen; mvList=engine.moves.map(m=>m.mv); list=engine.moves;
+    resultCode=engine.result;
+    resLine = engine.gameOver ? endLabel(engine.result,engine.endKind,engine.winner) : '进行中';
   }
   const lines=['中国象棋对局棋谱',`日期：${new Date().toLocaleString()}`,`结果：${resLine}`,''];
-  const txt=m=>m.text||m.san||'';
   for(let i=0;i<list.length;i+=2){
     const a=list[i], b=list[i+1];
-    lines.push(`${i/2+1}. ${txt(a)}\u3000${b?txt(b):''}`.trimEnd());
+    lines.push(`${i/2+1}. ${a.text}\u3000${b?b.text:''}`.trimEnd());
   }
-  // 附录：坐标数据，供"加载棋谱"回放使用
-  lines.push('','--- 以下为回放坐标，供程序加载使用，请勿修改或删除 ---');
-  for(const m of list){
-    lines.push(`坐标 ${m.side===RED?'红':'黑'} ${m.from[0]},${m.from[1]} ${m.to[0]},${m.to[1]}`);
-  }
+  // 附录：机器可读数据块，供"加载棋谱"回放使用
+  lines.push('','--- 以下为回放数据，供程序加载使用，请勿修改或删除 ---');
+  lines.push('FEN '+startFen);
+  lines.push('MOVES '+mvList.join(' '));
+  lines.push('RESULT '+resultCode);
   downloadFile(`棋谱_${timeStamp()}.txt`, '\ufeff'+lines.join('\n'), 'text/plain;charset=utf-8');
   sndSelect();
 };
 
-/* ============ 棋谱加载与回放 ============ */
-/* 从 TXT 棋谱中解析坐标行：坐标 红 7,7 7,4 */
+/* ============ 棋谱加载与回放（仅新格式；旧版坐标行不再支持） ============ */
+/* 解析 TXT 数据块 → {kind:'record',startFen,moves,result} | {kind:'legacy'} | {kind:'invalid',reason} */
 function parseGameRecord(text){
-  const out=[];
-  for(const raw of String(text).replace(/^\ufeff/,'').split(/\r?\n/)){
-    const m=raw.trim().match(/^坐标\s*(红|黑)\s*(\d+),(\d+)\s+(\d+),(\d+)$/);
-    if(m) out.push({ from:[+m[2],+m[3]], to:[+m[4],+m[5]], side:m[1]==='红'?RED:BLACK });
+  let legacy=false, startFen=null, moves=[], result='*', inMoves=false;
+  const lines=String(text).replace(/^\ufeff/,'').split(/\r?\n/);
+  for(const raw of lines){
+    const line=raw.trim();
+    if(!line) continue;
+    if(/^坐标\s*(红|黑)\s/.test(line)){ legacy=true; break; }    // 旧版格式：立即拒绝
+    let m;
+    if((m=line.match(/^FEN\s+(\S.*)$/))) startFen=m[1].trim();
+    else if((m=line.match(/^MOVES\s*(.*)$/))){
+      inMoves=true;
+      for(const tk of m[1].trim().split(/\s+/).filter(Boolean)){
+        if(!moveFromStr(tk)) return {kind:'invalid', reason:'MOVES 行包含非法着法: '+tk};
+        moves.push(tk);
+      }
+    }
+    else if((m=line.match(/^RESULT\s+(\S+)$/))) result=m[1];
+    else if(inMoves && /^[a-i][0-9][a-i][0-9](?:\s+[a-i][0-9][a-i][0-9])*$/.test(line)){
+      /* MOVES 多行续写：整行均为坐标串时继续追加 */
+      for(const tk of line.split(/\s+/)) moves.push(tk);
+    }
+    else inMoves=false;
+    // 其余行（标题/记谱等）忽略
   }
-  return out;
+  if(legacy) return {kind:'legacy'};
+  if(!startFen) return {kind:'invalid', reason:'缺少 FEN 行'};
+  if(!moves.length) return {kind:'invalid', reason:'缺少 MOVES 着法数据'};
+  if(RESULT_CODES.indexOf(result)<0) return {kind:'invalid', reason:'非法 RESULT: '+result};
+  return {kind:'record', startFen, moves, result};
 }
-/* 从初始局面重放 list 的前 n 步，得到局面（悔棋/回放共用） */
-function boardAfterMoves(list,n){
-  const bd=initBoard();
-  for(let i=0;i<n;i++){
-    const m=list[i];
-    bd[m.to[0]][m.to[1]]=bd[m.from[0]][m.from[1]];
-    bd[m.from[0]][m.from[1]]=null;
-  }
-  return bd;
-}
-/* 由初始局面重建第 replayPos 步之后的棋盘 */
-function rebuildReplayBoard(){ return boardAfterMoves(replayMoves,replayPos); }
+/* 回放第 replayPos 步之后的局面（从棋谱起始局面重放） */
 function applyReplayPos(){
-  board=rebuildReplayBoard();
-  turn = replayPos%2===0 ? RED : BLACK;
-  lastMove = replayPos>0 ? {from:replayMoves[replayPos-1].from, to:replayMoves[replayPos-1].to} : null;
-  sel=null; legalTargets=[];
-  gameOver = replayPos>0 && !hasAnyLegalMove(board,turn);
-  matedKing = gameOver ? findKing(board,turn) : null;
+  const base=parseFen(replayRec.startFen);
+  const bd=boardAfterMoves(base.board, replayList, replayPos);
+  const side=replayPos%2===0? base.side : (base.side===RED?BLACK:RED);
+  engine.setPosition(bd, side);
+  engine.lastMove = replayPos>0? {from:replayList[replayPos-1].from, to:replayList[replayPos-1].to} : null;
+  engine.gameOver = replayPos>0 && !hasAnyLegalMove(engine.board,engine.turn);
+  engine.matedKing = engine.gameOver ? findKing(engine.board,engine.turn) : null;
   renderRecord(); rebuildPieces();
 }
 /* dir=+1 前进 / -1 回退 */
 function replayStep(dir){
   if(!replayActive) return;
   const np=replayPos+dir;
-  if(np<0 || np>replayMoves.length){ if(dir>0) stopReplayTimer(); return; }
-  if(dir>0){
-    const m=replayMoves[replayPos];
-    if(board[m.to[0]][m.to[1]]) sndCapture(); else sndMove();
-  }
+  if(np<0 || np>replayList.length){ if(dir>0) stopReplayTimer(); return; }
+  if(dir>0){ const m=replayList[replayPos]; if(m.captured) sndCapture(); else sndMove(); }
   replayPos=np;
   applyReplayPos();
   updateReplayBar();
 }
 function updateReplayBar(){
-  document.getElementById('rbPos').textContent=`${replayPos}/${replayMoves.length}`;
-  const atStart=replayPos<=0, atEnd=replayPos>=replayMoves.length;
+  document.getElementById('rbPos').textContent=`${replayPos}/${replayList.length}`;
+  const atStart=replayPos<=0, atEnd=replayPos>=replayList.length;
   document.getElementById('rbStart').disabled=atStart;
   document.getElementById('rbPrev').disabled=atStart;
   document.getElementById('rbNext').disabled=atEnd;
@@ -779,25 +1161,28 @@ document.getElementById('fileLoad').onchange=function(){
   if(!f) return;
   const reader=new FileReader();
   reader.onload=()=>{
-    let list;
-    try{ list=parseGameRecord(reader.result); }catch(e){ list=[]; }
-    if(!list.length){ alert('未找到棋谱坐标数据。\n请加载由本游戏"导出棋谱"生成的 TXT 文件。'); return; }
-    if(moves.length && !confirm('加载棋谱将放弃当前对局并进入回放模式，继续吗？')) return;
-    // 逐步校验：坐标有效、轮到该方、着法合法
-    let bd=initBoard(), sd=RED;
-    for(let i=0;i<list.length;i++){
-      const {from:[fr,fc],to:[tr,tc],side}=list[i];
-      const ok=[fr,fc,tr,tc].every(Number.isInteger)
-        && bd[fr] && bd[fr][fc] && sideOf(bd[fr][fc])===sd && side===sd
-        && legalMoves(bd,fr,fc).some(([rr,cc])=>rr===tr&&cc===tc);
-      if(!ok){ alert(`棋谱第 ${i+1} 步不合法（可能被修改过），无法加载`); return; }
-      list[i].san=moveToNotation(bd,fr,fc,tr,tc);   // 生成着法文本，供记谱面板显示
-      bd[tr][tc]=bd[fr][fc]; bd[fr][fc]=null;
-      sd = sd===RED?BLACK:RED;
+    let parsed=null;
+    try{ parsed=parseGameRecord(reader.result); }catch(e){}
+    if(!parsed || parsed.kind==='invalid'){
+      alert('棋谱解析失败：'+((parsed&&parsed.reason)||'格式不正确')+'\n请加载由新版游戏"导出棋谱"生成的 TXT 文件。');
+      return;
     }
-    // 校验通过，进入回放模式
+    if(parsed.kind==='legacy'){
+      alert('检测到旧版棋谱格式（"坐标 红 7,7 7,4" 行），已不再支持。\n请使用新版导出的棋谱文件。');
+      return;
+    }
+    /* 逐步校验：起始 FEN、轮到该方、着法合法、终局后无余着、RESULT 与推演一致 */
+    const st=replayFrom(parsed.startFen, parsed.moves);
+    if(!st){ alert('棋谱校验未通过：着法不合法或对局结束后仍有着法，无法加载'); return; }
+    if(st.result!==parsed.result){
+      alert(`棋谱 RESULT（${parsed.result}）与着法推演结果（${st.result}）不符，无法加载`);
+      return;
+    }
+    if(engine.moves.length && !confirm('加载棋谱将放弃当前对局并进入回放模式，继续吗？')) return;
     stopReplayTimer();
-    replayActive=true; replayMoves=list; replayPos=0;
+    replayActive=true;
+    replayRec={ startFen:st.startFen, moves:parsed.moves, result:st.result, endKind:st.endKind, winner:st.winner };
+    replayList=st.moves; replayPos=0;
     document.getElementById('replayBar').style.display='flex';
     applyReplayPos(); updateReplayBar();
   };
@@ -806,12 +1191,12 @@ document.getElementById('fileLoad').onchange=function(){
 document.getElementById('rbStart').onclick=()=>{ stopReplayTimer(); replayPos=0; applyReplayPos(); updateReplayBar(); };
 document.getElementById('rbPrev').onclick=()=>{ stopReplayTimer(); replayStep(-1); };
 document.getElementById('rbNext').onclick=()=>{ stopReplayTimer(); replayStep(1); };
-document.getElementById('rbEnd').onclick=()=>{ stopReplayTimer(); replayPos=replayMoves.length; applyReplayPos(); updateReplayBar(); };
+document.getElementById('rbEnd').onclick=()=>{ stopReplayTimer(); replayPos=replayList.length; applyReplayPos(); updateReplayBar(); };
 document.getElementById('rbPlay').onclick=()=>{ replayTimer ? stopReplayTimer() : startReplayTimer(); };
 document.getElementById('rbSpeed').onchange=()=>{ if(replayTimer) startReplayTimer(); };  // 播放中改间隔立即生效
 document.getElementById('rbExit').onclick=()=>restart();   // 退出回放并开新局
 
-/* ============ 启动 ============ */
+/* ============ 启动与响应式 ============ */
 wrap.style.width=W+'px'; wrap.style.height=H+'px';
 drawBoard();
 /* 响应式：视口比棋盘窄时整体等比缩小。
@@ -826,10 +1211,11 @@ function fitBoard(){
 }
 window.addEventListener('resize',fitBoard);
 fitBoard();
+applySoundConfig();
 if(!restoreGame()) restart();     // 有存档则恢复对局，否则开新局
 /* 对局进行中刷新/关闭页面时提示，防止误丢棋局 */
 window.addEventListener('beforeunload', e=>{
-  if(moves.length && !gameOver && !replayActive){
+  if(engine.moves.length && !engine.gameOver && !replayActive){
     e.preventDefault(); e.returnValue='';
   }
 });
