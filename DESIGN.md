@@ -23,7 +23,7 @@ net.js      联机协议层（零 DOM）：class NetGame——握手/阵营裁�
 xiangqi.html
 ├── <style>   视觉层：木纹棋盘、棋子、走子标记、结算弹窗、回放条、设置面板、联机面板
 ├── <body>    骨架：状态栏 / 工具条（含 🌐 联机）/ 回放条 / 棋盘容器 / 记谱面板 /
-│             设置弹窗(#cfgOverlay) / 联机弹窗(#netOverlay)
+│             设置弹窗(#cfgOverlay) / 联机弹窗(#netOverlay) / 帮助弹窗(#helpOverlay)
 └── <script>  UI 层（"use strict"），从 XQ/XQNet 解构引擎后，模块依次为：
      1. 页面常量     CELL/MG/W/H、棋子显示字表 CN_RED/CN_BLK、SAVE_KEY(_V1)/CONFIG_KEY
      2. UI 状态      sel/legalTargets/moving/soundOn、回放状态（对局状态归 Engine）
@@ -219,13 +219,18 @@ Web Audio 实时合成，不加载资源：
 | 17 联机守卫 | netActive/netBusy 判定、联机中悔棋/重开/加载拦截、走子经 NetGame、不写存档、状态栏标识、结束后清理 |
 | 18 服务器中转 | validConfig 接受 mode=server、srvWsUrl 同源/自定义/file:// 推导、netSrvBox 显隐、wantSide 接线（创建者 r/加入者 b） |
 | 19 执黑翻转 | 本地常规朝向、执黑显示位旋转 180°（棋子移到镜像格）、执红/离开联机恢复常规朝向 |
+| 20 中转信令时序 | 房主等待队列、peer-joined 唤醒、离开对局清空队列 |
+| 21 帮助与昵称 | 帮助面板默认隐藏、顶栏/联机面板两处入口、关闭收起、状态栏与对局面板显示对手昵称（为空省略） |
 
-页面用例规模：**164 条断言，19 个分组**。另有单元测试：`engine.test.js` 35 条
+页面用例规模：**174 条断言，21 个分组**。另有单元测试：`engine.test.js` 35 条
 （UMD 导出、44 着基准、FEN/坐标串/连接码、Engine 行为、validRecord 防篡改、
 认输/协议和记录、replayFrom）；`net.test.js` 33 条（握手时序容错、阵营裁决、
 着法同步与 seq 缺口、resync/fen-check、绝杀 end 广播、认输/和棋、心跳与断开）；
 `ws-relay.test.js` 13 条（真起 serve.js + 原生 WebSocket：房间配对、原样转发含
-中文/协议 error 保真、房间隔离、room-full/bad-room、peer-left、断开后存活）。
+中文/协议 error 保真、房间隔离、room-full/bad-room、peer-left、断开后存活）；
+`relay.test.js` 10 条（真起 relay.js：信令通道语义——joined/peer-joined、sig 长
+payload 保真、非 sig 不转发、no-peer/room-full/bad-room、peer-left、断开后存活）。
+中转信令全链路（建房→延迟加入→WebRTC 握手→着法互传）经 headless Firefox E2E 验证。
 `tools/serve.js` 服务器中转模式另经 headless Firefox E2E 验证（双 tab 建房→加入→
 开局→互走一着→求和终局全链路）。
 

@@ -434,5 +434,40 @@ console.log('== 19. 执黑视角翻转（棋盘旋转180°） ==');
   ok(pieceEls[0][0].style.left === '14px', '离开联机: 恢复常规朝向');
 }
 
+console.log('== 20. 中转信令时序（延迟发 offer） ==');
+{
+  relayWaitPeer();
+  ok(relayPeerWaiters.length === 1, '房主等待中（等待队列长度 1）');
+  wsMessage({ t: 'peer-joined' });
+  ok(relayPeerWaiters.length === 0, 'peer-joined 唤醒等待队列（配对完成才发连接码）');
+  relayWaitPeer();                    // 模拟房主挂起等待
+  netRole = 'host';
+  netTeardown();                      // 离开会话
+  ok(relayPeerWaiters.length === 0 && netRole === null, '离开对局清空等待队列（防跨会话误触发）');
+}
+
+console.log('== 21. 帮助面板与对手昵称 ==');
+{
+  const help=document.getElementById('helpOverlay');
+  ok(!help._cls.has('show'), '帮助面板默认隐藏');
+  document.getElementById('btnHelp').onclick();
+  ok(help._cls.has('show'), '顶栏帮助按钮打开面板');
+  document.getElementById('helpClose').onclick();
+  ok(!help._cls.has('show'), '关闭按钮收起面板');
+  document.getElementById('netHelpBtn').onclick();
+  ok(help._cls.has('show'), '联机面板内帮助入口同样可打开');
+  document.getElementById('helpClose').onclick();
+  net = { state:'playing', mySide:'r', peerName:'小明' };
+  render();
+  ok(document.getElementById('status').innerHTML.includes('vs 小明'), '状态栏显示对手昵称');
+  updateNetGameInfo();
+  ok(document.getElementById('netGameInfo').textContent.includes('vs 小明'), '对局面板显示对手昵称');
+  net = { state:'playing', mySide:'b' };
+  render(); updateNetGameInfo();
+  ok(!document.getElementById('status').innerHTML.includes(' vs ') &&
+     !document.getElementById('netGameInfo').textContent.includes(' vs '), '对手昵称为空时不显示 vs');
+  net = null; restart();
+}
+
 console.log('\n结果: ' + passes + ' 通过, ' + fails + ' 失败');
 if (fails) throw new Error('存在失败用例');

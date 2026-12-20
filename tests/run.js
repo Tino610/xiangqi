@@ -102,7 +102,7 @@ try {
 
 /* ---- engine.js / net.js 单元测试（Node 直接 require 的独立文件） ---- */
 const { spawnSync } = require('child_process');
-for (const t of ['engine.test.js', 'net.test.js', 'ws-relay.test.js']) {
+for (const t of ['engine.test.js', 'net.test.js', 'ws-relay.test.js', 'relay.test.js']) {
   console.log(`\n===== tests/${t} =====`);
   const r = spawnSync(process.execPath, [path.join(__dirname, t)], { stdio: 'inherit' });
   if (r.status !== 0) process.exitCode = 1;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<htmllang="zh-CN" >
+<html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -141,6 +141,22 @@
   }
   #netOverlay .cfgBtns{ display:flex; gap:10px; justify-content:flex-end; margin-top:14px; }
   #netGameInfo{ font-size:14px; margin:8px 0; text-align:center; }
+  /* 帮助面板 */
+  #helpOverlay{ position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:#000a; z-index:60; }
+  #helpOverlay.show{ display:flex; }
+  #helpOverlay .cfgCard{
+    background:#fdf6e3; color:#5a3a12; padding:20px 26px; border-radius:12px;
+    width:min(680px, 94vw); max-height:86vh; overflow-y:auto; box-shadow:0 12px 48px #000d;
+    font-size:14px; line-height:1.8; text-align:left;
+  }
+  #helpOverlay h2{ font-size:20px; margin-bottom:6px; letter-spacing:4px; text-align:center; }
+  #helpOverlay h3{ font-size:15px; margin:16px 0 4px; padding-bottom:2px; border-bottom:1px dashed #b0906088; }
+  #helpOverlay ol, #helpOverlay ul{ margin:4px 0 8px; padding-left:22px; }
+  #helpOverlay li{ margin:3px 0; }
+  #helpOverlay code{ background:#7a201511; border:1px solid #7a201533; border-radius:4px; padding:0 5px; font-size:13px; }
+  #helpOverlay .hint{ font-size:13px; color:#8a6a3a; line-height:1.7; margin:6px 0; }
+  #helpOverlay .cfgBtns{ display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+  #helpOverlay button{ background:#7a201511; border:1px solid #7a201555; color:#7a2015; }
   footer{ margin-top:14px; font-size:13px; color:#aaa; text-align:center; line-height:1.7; }
 </style>
 </head>
@@ -155,6 +171,7 @@
     <button id="btnLoad" title="加载本游戏导出的 TXT 棋谱，单步或自动回放">📥 加载棋谱</button>
     <button id="btnNet" title="联机对局：WebRTC 点对点（手动/中转信令）或服务器中转（非 P2P）">🌐 联机</button>
     <button id="btnSettings" title="设置：昵称、音效与联机参数">⚙ 设置</button>
+    <button id="btnHelp" title="帮助：联网对战详细教程与常见问题排查">❓ 帮助</button>
     <input type="file" id="fileLoad" accept=".txt,text/plain" style="display:none">
   </div>
   <div id="replayBar">
@@ -283,8 +300,97 @@
       </div>
       <div class="cfgBtns">
         <button id="netLeave" style="display:none">离开对局</button>
+        <button id="netHelpBtn" title="联网对战详细帮助">❓ 帮助</button>
         <button id="netClose">关闭</button>
       </div>
+    </div>
+  </div>
+  <div id="helpOverlay">
+    <div class="cfgCard">
+      <h2>帮助 · 联网对战</h2>
+
+      <h3>一、三种联网方式，先选一种</h3>
+      <ul>
+        <li><b>服务器中转（推荐，最简单）</b>：双方访问同一个 <code>node tools/serve.js</code> 提供的页面，
+          填同一个房间号即可开局。无需任何额外配置，跨 NAT（一方在家、一方在外网）也能连通。
+          <b>创建房间方固定执红先行</b>。</li>
+        <li><b>中转信令</b>：需要一台双方都能访问的机器运行 <code>node tools/relay.js</code>（默认端口 9001）。
+          按房间号配对后双方建立 P2P 加密直连，中转只转发连接码、<b>看不到着法</b>。</li>
+        <li><b>手动信令</b>：不需要任何服务器，双方用聊天工具互传两段"连接码"文本即可直连。
+          适合临时对一局；跨 NAT 可能失败（排查见第六节）。</li>
+      </ul>
+      <p class="hint">三种方式都在 ⚙ 设置 →「联机」中选择模式；保存后 🌐 联机面板会显示对应的操作区。</p>
+
+      <h3>二、开始之前（两种服务器方式都要做）</h3>
+      <ol>
+        <li><b>用 http 打开页面</b>：一方在项目目录运行 <code>node tools/serve.js</code>，
+          双方浏览器访问 <code>http://&lt;服务器IP&gt;:8000/xiangqi.html</code>（同一台机器就两个标签页都开这个地址）。
+          直接双击文件（file://）打开也能玩单机，但浏览器可能限制点对点连接，<b>联机请一律走 http</b>。</li>
+        <li><b>设置昵称</b>：⚙ 设置 → 昵称。开局后双方界面显示"我执红 vs 对方昵称"。</li>
+        <li><b>约定房间号</b>：两人商量好一个 4~8 位房间号（如 K3M9XQ），一人建房、另一人加入。</li>
+      </ol>
+
+      <h3>三、服务器中转模式 · 一步步来</h3>
+      <ol>
+        <li>一方运行 <code>node tools/serve.js</code>，双方都用它给出的 http 地址打开页面
+          （页面经 http 访问时自动使用本服务，无需填任何地址）。</li>
+        <li>双方 ⚙ 设置 → 联机模式选「服务器中转」→ 保存。</li>
+        <li>房主：🌐 联机 → 「服务器中转：创建房间」，房间号留空会自动生成，把房间号发给对方。</li>
+        <li>对方：🌐 联机 → 房间号填同一串 → 「服务器中转：加入房间」。</li>
+        <li>双方看到「对局开始」即可走子：房主执红先行。</li>
+      </ol>
+      <p>说明：此模式对局数据整条经服务器转发（非 P2P），连通性最好，但服务器可见全部着法；
+      断开后点「离开对局」可重新建房。</p>
+
+      <h3>四、中转信令模式 · 一步步来</h3>
+      <ol>
+        <li>选一台双方都能访问的机器（可以是其中一人的电脑），运行 <code>node tools/relay.js</code>
+          （默认端口 9001；若该机开了防火墙，放行此端口）。</li>
+        <li>双方 ⚙ 设置 → 联机模式选「中转信令」→ 填「远端地址」（中转机器的 ip 或域名；
+          与中转同机就填 127.0.0.1）与端口 → 保存。</li>
+        <li>房主：🌐 联机 → 「中转：创建房间」→ 记下房间号发给对方；界面显示"已连上中转，等待对方"。</li>
+        <li>对方：🌐 联机 → 房间号填同一串 → 「中转：加入房间」。</li>
+        <li>配对完成后双方自动互发连接码并建立 P2P 直连，看到「对局开始」即可走子。</li>
+      </ol>
+      <p>说明：直连建立后中转即完成使命，此时关掉中转也不影响对局（数据走加密直连）。
+      连接中转失败会在 10 秒内明确提示，按第六节排查。</p>
+
+      <h3>五、手动信令模式 · 一步步来（零服务器）</h3>
+      <ol>
+        <li>房主：🌐 联机 → 「创建对局（我当房主）」→ 等连接码生成 → 点「📋 复制连接码」，
+          把整段文本（XQ1: 开头）通过聊天工具发给对方。</li>
+        <li>对方：🌐 联机 → 「加入对局（粘贴连接码）」→ 粘贴 → 「解析并生成应答」→
+          点「📋 复制连接码」把应答发回房主。</li>
+        <li>房主：粘贴应答 → 「确认并连接」→ 双方进入对局，房主执红先行。</li>
+      </ol>
+      <p>说明：两段连接码各用一次、方向不能反（先 offer 后 answer）。同一局域网通常秒连；
+      跨 NAT 可能长时间收集或失败，需在 ⚙ 设置 → 高级里配置 STUN/TURN，或改用上面两种模式。</p>
+
+      <h3>六、连不上？按这里排查</h3>
+      <ul>
+        <li><b>一直"正在收集网络信息"或提示 ICE 失败</b>：多为 NAT 打洞失败。
+          手动信令模式下在 ⚙ 设置 → 高级填写 STUN（如 <code>stun:stun.example.org:3478</code>），
+          仍不行就改用中转信令 / 服务器中转（对 NAT 最宽容）。</li>
+        <li><b>提示"连接中转服务器超时（10 秒）"或"无法连接中转服务器"</b>：
+          确认中转进程在跑（<code>node tools/relay.js</code>）、⚙ 设置里的地址/端口与之一致、
+          防火墙已放行端口。</li>
+        <li><b>装了代理类浏览器扩展（如 FoxyProxy）</b>：可能拦截 WebSocket 与局域网连接，
+          请为 127.0.0.1 与内网网段配置"直连"规则。</li>
+        <li><b>页面是双击打开的（file://）</b>：浏览器限制此类页面的点对点连接，
+          请改用 <code>node tools/serve.js</code> 的 http 地址。</li>
+        <li><b>两台机器不在同一局域网</b>：手动信令大概率失败；
+          中转信令要求中转机公网可达，否则直接用服务器中转。</li>
+        <li><b>看不到对方昵称</b>：昵称取自 ⚙ 设置，修改保存后需断开重连才会带上。</li>
+      </ul>
+
+      <h3>七、联机规则速览</h3>
+      <ul>
+        <li>房主 / 创建者固定执红先行；状态栏与对局面板显示"我执X vs 对方昵称"。</li>
+        <li>联机禁用悔棋；🤝 求和需对方同意；🏳 认输立即判负。</li>
+        <li>对方断线会有提示，之后可「重新开始」协商再战。</li>
+      </ul>
+
+      <div class="cfgBtns"><button id="helpClose">关闭</button></div>
     </div>
   </div>
   <footer>红方先行，双方轮流走子在同一设备上对战，也可点"🌐 联机"点对点联网对弈。<br>规则：马腿、象眼、塞炮口、过河兵、白脸将（将帅不可照面）均已实现，被将军时必须应将；同一局面出现三次判和。<br>局面采用标准 FEN 编码，棋谱导出为 TXT（含 FEN 与坐标回放数据），旧版棋谱不再支持；"加载棋谱"可单步或自动回放，播放间隔可调。</footer>
@@ -474,7 +580,7 @@ function render(){
     : `<span class="dot" style="background:${dotColor}"></span>${engine.turn===RED?'红方走棋':'黑方走棋'}${inCheck(bd,engine.turn)?' ⚠️ 将军!':''}`;
   if(net && net.state!=='closed'){
     st += net.state==='playing'
-      ? `<br><span style="font-size:13px">联机中 · 我执${net.mySide===RED?'红':'黑'}${net.mySide===engine.turn?'（轮到我）':''}</span>`
+      ? `<br><span style="font-size:13px">联机中 · 我执${net.mySide===RED?'红':'黑'}${net.peerName?' vs '+net.peerName:''}${net.mySide===engine.turn?'（轮到我）':''}</span>`
       : `<br><span style="font-size:13px">联机${net.state==='ended'?'（已结束）':'（连接中…）'}</span>`;
   }
   document.getElementById('status').innerHTML = st;
@@ -979,7 +1085,7 @@ function netEvent(type,d){
 function updateNetGameInfo(){
   if(!net) return;
   $('netGameInfo').textContent = net.mySide
-    ? `我执${net.mySide===RED?'红':'黑'} · 第 ${engine.moves.length} 步 · ` +
+    ? `我执${net.mySide===RED?'红':'黑'}${net.peerName?' vs '+net.peerName:''} · 第 ${engine.moves.length} 步 · ` +
       (net.state==='playing' ? (net.mySide===engine.turn?'轮到我走棋':'等待对方…')
        : net.state==='ended' ? '对局结束' : '连接中…')
     : '握手中…';
@@ -991,6 +1097,7 @@ function netTeardown(){
   try{ if(ws&&ws.readyState<=1) ws.close(); }catch(e){}
   net=null; rtc=null; dc=null; ws=null; netRole=null; netViaRelay=false;
   netDataViaServer=false; netSrvJoined=false; netWsClosing=false;
+  relayPeerWaiters=[];
   $('btnUndo').disabled=false;
   setNetView('menu'); netSetStatus('未连接');
   rebuildPieces();   // 恢复常规朝向（红在下）
@@ -1081,19 +1188,34 @@ function wsConnect(url,onMsg){
     if(!url){ rej(new Error('请先在 ⚙ 设置中填写中转服务器地址')); return; }
     if(typeof WebSocket==='undefined'){ rej(new Error('当前浏览器不支持 WebSocket')); return; }
     ws=new WebSocket(url);
-    ws.onopen=()=>res();
-    ws.onerror=()=>rej(new Error('无法连接中转服务器 '+url));
+    let settled=false;
+    const fail=msg=>{ if(settled) return; settled=true; clearTimeout(to);
+      try{ ws.close(); }catch(e){} rej(new Error(msg)); };
+    /* 连接超时 10s：地址不通（服务没起/端口错/防火墙丢包/代理拦截）时不再无限挂起 */
+    const to=setTimeout(()=>fail('连接中转服务器超时（10 秒）：'+url+
+      '\n请确认中继服务已运行（信令: node tools/relay.js；服务器中转: node tools/serve.js），'+
+      '且 ⚙ 设置中的地址/端口正确；如装了代理类扩展（FoxyProxy 等），请为本地/局域网地址放行直连。'),10000);
+    ws.onopen=()=>{ if(settled) return; settled=true; clearTimeout(to); res(); };
+    ws.onerror=()=>fail('无法连接中转服务器 '+url+
+      '：请确认中继服务已运行（信令: node tools/relay.js；服务器中转: node tools/serve.js），地址/端口与 ⚙ 设置一致');
     ws.onmessage=ev=>{ let m; try{ m=JSON.parse(ev.data); }catch(e){ return; } (onMsg||wsMessage)(m); };
     ws.onclose=()=>{
       const intentional=netWsClosing; netWsClosing=false;
-      if(!intentional&&netRole) netFail('与中转服务器断开连接');
+      /* 直连（DataChannel）建立后中转已完成使命：此后再断开不算错误，对局继续 */
+      const linked=!!(dc&&dc.readyState==='open');
+      if(!intentional&&!linked&&netRole) netFail('与中转服务器断开连接');
     };
   });
 }
 function wsSend(obj){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(obj)); }
+let relayPeerWaiters=[];   // 中转房主等配对完成再发连接码（relay 无 peer 时丢弃消息）
+function relayWaitPeer(){ return new Promise(res=>{ relayPeerWaiters.push(res); }); }
 function wsMessage(m){
   if(m.t==='joined') netSetStatus('已进入房间 '+(m.room||'')+'，等待对方…');
-  else if(m.t==='peer-joined') netSetStatus('对方已加入，正在建立直连…');
+  else if(m.t==='peer-joined'){
+    netSetStatus('对方已加入，正在建立直连…');
+    while(relayPeerWaiters.length) relayPeerWaiters.shift()();
+  }
   else if(m.t==='sig'){
     const dec=decodeConnCode(m.payload);
     if(!dec) return;
@@ -1124,7 +1246,8 @@ $('netRelayHost').onclick=async ()=>{
   const room=($('netRoom').value.trim()||genRoom()).toUpperCase().slice(0,8);
   $('netRoom').value=room;
   setNetView('host');
-  $('netOfferOut').value=''; $('netHostStep2').style.display='none'; $('netGathering').style.display='';
+  $('netOfferOut').value=''; $('netHostStep2').style.display='none';
+  $('netGathering').style.display='none';          // 收集提示只在 ICE 阶段显示（避免误导）
   if(await relaySetup(room)===null) return;
   wireDC(rtc.createDataChannel('game',{ordered:true}));
   newNetGame(RED);                       // 房主固定执红
@@ -1132,10 +1255,16 @@ $('netRelayHost').onclick=async ()=>{
   try{
     await wsConnect();
     wsSend({t:'join',room,name:config.player.name||''});
+    netSetStatus(`房间 ${room}：已连上中转，正在生成连接码…`);
+    $('netGathering').style.display='';
     const offer=await rtc.createOffer();
     await rtc.setLocalDescription(offer);
     await iceComplete(rtc);
-    wsSend({t:'sig',payload:encodeConnCode('offer',rtc.localDescription.sdp)});
+    const code=encodeConnCode('offer',rtc.localDescription.sdp);
+    $('netOfferOut').value=code;
+    $('netGathering').style.display='none';
+    await relayWaitPeer();   // 关键：对方未入房时 relay 会丢弃 sig——配对完成后再发
+    wsSend({t:'sig',payload:code});
     netSetStatus(`房间 ${room}：连接码已发送，等待应答…`);
   }catch(e){ netFail((e&&e.message)||String(e)); }
 };
@@ -1214,6 +1343,11 @@ $('netSrvJoin').onclick=()=>{ srvConnectRoom(false); };
 /* ---- 面板接线 ---- */
 $('btnNet').onclick=()=>{ renderNetPanel(); $('netOverlay').classList.add('show'); };
 $('netClose').onclick=()=>$('netOverlay').classList.remove('show');
+/* 帮助面板：顶栏与联机面板都可打开；点遮罩或关闭按钮收起 */
+$('btnHelp').onclick=()=>$('helpOverlay').classList.add('show');
+$('netHelpBtn').onclick=()=>$('helpOverlay').classList.add('show');
+$('helpClose').onclick=()=>$('helpOverlay').classList.remove('show');
+$('helpOverlay').onclick=function(e){ if(e.target===this) this.classList.remove('show'); };
 $('netOverlay').onclick=function(e){ if(e.target===this) this.classList.remove('show'); };
 $('netLeave').onclick=()=>{ netTeardown(); restart(); };
 $('netDraw').onclick=()=>{ if(net&&net.offerDraw()) netSetStatus('已发出和棋请求，等待对方…'); };
