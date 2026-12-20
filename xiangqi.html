@@ -116,6 +116,31 @@
   #cfgOverlay summary{ cursor:pointer; }
   #cfgOverlay .cfgBtns{ display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
   #cfgOverlay button{ background:#7a201511; border:1px solid #7a201555; color:#7a2015; }
+  /* 联机面板 */
+  #netOverlay{ position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:#000a; z-index:50; }
+  #netOverlay.show{ display:flex; }
+  #netOverlay .cfgCard{
+    background:#fdf6e3; color:#5a3a12; padding:20px 26px; border-radius:12px;
+    width:min(480px, 92vw); max-height:86vh; overflow-y:auto; box-shadow:0 12px 48px #000d;
+  }
+  #netOverlay h2{ font-size:20px; margin-bottom:6px; letter-spacing:6px; text-align:center; }
+  #netOverlay label{ display:block; margin:10px 0; font-size:14px; }
+  #netOverlay input[type=text]{
+    font-family:inherit; font-size:14px; width:100%; margin-top:4px; padding:6px 8px;
+    border:1px solid #b0906066; border-radius:6px; background:#fff; color:#333;
+  }
+  #netOverlay textarea{
+    font-family:monospace; font-size:12px; width:100%; margin:6px 0; padding:6px 8px;
+    border:1px solid #b0906066; border-radius:6px; background:#fff; color:#333; resize:vertical;
+  }
+  #netOverlay button{ background:#7a201511; border:1px solid #7a201555; color:#7a2015; margin:4px 6px 4px 0; }
+  #netOverlay .hint{ font-size:12px; color:#8a6a3a; line-height:1.6; margin-top:8px; }
+  #netState{
+    text-align:center; font-size:14px; margin:6px 0 10px; padding:6px 10px;
+    background:#7a20150d; border:1px dashed #7a201544; border-radius:8px;
+  }
+  #netOverlay .cfgBtns{ display:flex; gap:10px; justify-content:flex-end; margin-top:14px; }
+  #netGameInfo{ font-size:14px; margin:8px 0; text-align:center; }
   footer{ margin-top:14px; font-size:13px; color:#aaa; text-align:center; line-height:1.7; }
 </style>
 </head>
@@ -128,6 +153,7 @@
     <button id="btnSound">🔊 音效开</button>
     <button id="btnExport" title="导出文本棋谱（TXT），用于分享和存档">📤 导出棋谱</button>
     <button id="btnLoad" title="加载本游戏导出的 TXT 棋谱，单步或自动回放">📥 加载棋谱</button>
+    <button id="btnNet" title="联机对局：WebRTC 点对点（手动/中转信令）或服务器中转（非 P2P）">🌐 联机</button>
     <button id="btnSettings" title="设置：昵称、音效与联机参数">⚙ 设置</button>
     <input type="file" id="fileLoad" accept=".txt,text/plain" style="display:none">
   </div>
@@ -166,13 +192,14 @@
       <h2>设置</h2>
       <label>昵称<input id="cfgName" type="text" maxlength="24" placeholder="你的昵称（联机预留）"></label>
       <label class="chk"><input id="cfgSound" type="checkbox" checked>音效</label>
-      <div id="cfgNet" style="display:none"><!-- 联机参数：Phase 2 启用，Phase 1 隐藏 -->
+      <div id="cfgNet">
         <fieldset>
-          <legend>联机（开发中）</legend>
+          <legend>联机</legend>
           <label>连接模式
             <select id="cfgMode">
               <option value="manual">手动信令</option>
               <option value="relay">中转信令</option>
+              <option value="server">服务器中转（非 P2P）</option>
             </select>
           </label>
           <div id="cfgRelay" style="display:none">
@@ -197,165 +224,104 @@
       </div>
     </div>
   </div>
-  <footer>红方先行，双方轮流走子在同一设备上对战。<br>规则：马腿、象眼、塞炮口、过河兵、白脸将（将帅不可照面）均已实现，被将军时必须应将；同一局面出现三次判和。<br>局面采用标准 FEN 编码，棋谱导出为 TXT（含 FEN 与坐标回放数据），旧版棋谱不再支持；"加载棋谱"可单步或自动回放，播放间隔可调。</footer>
+  <div id="netOverlay">
+    <div class="cfgCard">
+      <h2>联机对局</h2>
+      <div id="netState">未连接</div>
+      <p id="netFileHint" class="hint" style="display:none">⚠ 当前以 file:// 方式打开：浏览器可能限制此类页面的点对点连接（同机双开也可能 ICE 失败）。
+      请运行 <b>node tools/serve.js</b> 后访问 <b>http://127.0.0.1:8000/xiangqi.html</b>。</p>
+      <div id="netMenu">
+        <div id="netManualBox">
+          <button id="netHost">创建对局（我当房主）</button>
+          <button id="netJoin">加入对局（粘贴连接码）</button>
+          <p class="hint">手动信令：双方互传"连接码"建立点对点直连，无需任何服务器。
+          房主创建后把连接码发给对方；对方解析后把应答连接码发回。<b>创建对局方固定执红先行</b>。
+          跨 NAT 失败时在 ⚙ 设置里配置 STUN/TURN。</p>
+        </div>
+        <div id="netRelayBox" style="display:none">
+          <label>房间号（6 位，加入时填写同一房间）<input id="netRoom" type="text" maxlength="8" placeholder="如 K3M9XQ"></label>
+          <button id="netRelayHost">中转：创建房间</button>
+          <button id="netRelayJoin">中转：加入房间</button>
+          <p class="hint">中转信令：先在 ⚙ 设置填写中转服务器地址，并运行 <b>node tools/relay.js</b>。
+          中转只转发连接码，看不到着法；对局数据仍走加密直连。<b>创建房间方固定执红先行</b>。</p>
+        </div>
+        <div id="netSrvBox" style="display:none">
+          <label>房间号（留空自动创建；加入时填同一房间）<input id="netSrvRoom" type="text" maxlength="8" placeholder="如 K3M9XQ"></label>
+          <button id="netSrvHost">服务器中转：创建房间</button>
+          <button id="netSrvJoin">服务器中转：加入房间</button>
+          <p class="hint">服务器中转（非 P2P）：对局数据整条经 <b>node tools/serve.js</b> 的 /ws 转发，
+          不建 WebRTC 连接，跨 NAT 也能连通；页面经 http 访问时自动使用当前站点，无需填地址。
+          <b>创建房间方固定执红先行</b>。注意：此模式下服务器可见全部着法（完整性仍由协议逐条校验，但无保密性）。</p>
+        </div>
+      </div>
+      <div id="netHostView" style="display:none">
+        <p>第 1 步 · 把连接码发给对方：</p>
+        <p id="netGathering" class="hint">正在收集网络信息…</p>
+        <textarea id="netOfferOut" rows="4" readonly placeholder="（生成中）"></textarea>
+        <button id="netCopyOffer">📋 复制连接码</button>
+        <div id="netHostStep2" style="display:none">
+          <p>第 2 步 · 粘贴对方的应答连接码：</p>
+          <textarea id="netAnswerIn" rows="4" placeholder="XQ1:..."></textarea>
+          <button id="netAnswerOk">确认并连接</button>
+        </div>
+      </div>
+      <div id="netGuestView" style="display:none">
+        <p>第 1 步 · 粘贴房主的连接码：</p>
+        <textarea id="netOfferIn" rows="4" placeholder="XQ1:..."></textarea>
+        <button id="netOfferOk">解析并生成应答</button>
+        <div id="netGuestStep2" style="display:none">
+          <p>第 2 步 · 把应答连接码发回房主：</p>
+          <textarea id="netAnswerOut" rows="4" readonly placeholder="（生成中）"></textarea>
+          <button id="netCopyAnswer">📋 复制连接码</button>
+        </div>
+      </div>
+      <div id="netGameView" style="display:none">
+        <div id="netGameInfo"></div>
+        <button id="netDraw">🤝 求和</button>
+        <button id="netResign">🏳 认输</button>
+        <p class="hint">联机对局禁用悔棋；求和需对方同意。断线后可重开，争议局面无权威裁决（见 PROTOCOL.md §7.1）。</p>
+      </div>
+      <div class="cfgBtns">
+        <button id="netLeave" style="display:none">离开对局</button>
+        <button id="netClose">关闭</button>
+      </div>
+    </div>
+  </div>
+  <footer>红方先行，双方轮流走子在同一设备上对战，也可点"🌐 联机"点对点联网对弈。<br>规则：马腿、象眼、塞炮口、过河兵、白脸将（将帅不可照面）均已实现，被将军时必须应将；同一局面出现三次判和。<br>局面采用标准 FEN 编码，棋谱导出为 TXT（含 FEN 与坐标回放数据），旧版棋谱不再支持；"加载棋谱"可单步或自动回放，播放间隔可调。</footer>
 
+<script src="engine.js"></script>
+<script src="net.js"></script>
 <script>
 "use strict";
-/* ============ 基本配置 ============ */
-const ROWS=10, COLS=9, CELL=60, MG=40;               // 棋盘 10 行 9 列
+/* ============ 共享引擎（engine.js / net.js，与 Node 测试、C++ 版共用，规则零分叉） ============ */
+const XQ = globalThis.XQ;
+if (!XQ || !XQ.Engine) throw new Error('engine.js 加载失败：需与本页同目录');
+const { NetGame } = globalThis.XQNet || {};
+if (!NetGame) throw new Error('net.js 加载失败：需与本页同目录');
+const { ROWS, COLS, RED, BLACK, INIT_FEN, RECORD_FORMAT, RESULT_CODES,
+        initBoard, sideOf, inBoard, fenPosition, sideToFen, fenToSide, boardToFen,
+        fenKey, parseFen, moveToStr, moveFromStr, b64urlEncode, b64urlDecode,
+        encodeConnCode, decodeConnCode, CN_NUM, NOTATION_NAME, moveToNotation,
+        pseudoMoves, findKing, attacked, inCheck, legalMoves, hasAnyLegalMove,
+        boardAfterMoves, Engine, replayFrom, validRecord } = XQ;
+
+/* ============ 页面常量 ============ */
+const CELL=60, MG=40;                                // 格子间距与边距
 const W = MG*2 + (COLS-1)*CELL, H = MG*2 + (ROWS-1)*CELL;
-const RED='r', BLACK='b';
-// 大写=红方，小写=黑方
+// 棋子显示字表（繁体，大写=红方，小写=黑方）
 const CN_RED  = { k:'帥', a:'仕', b:'相', n:'馬', r:'車', c:'炮', p:'兵' };
 const CN_BLK  = { k:'將', a:'士', b:'象', n:'馬', r:'車', c:'砲', p:'卒' };
-
-/* ============ 标准协议常量（设计见 PROTOCOL.md） ============ */
-const RECORD_FORMAT='xiangqi-game-v2';               // 对局记录格式
 const CONFIG_FORMAT='xiangqi-config-v1';             // 配置格式
-const RESULT_CODES=['1-0','0-1','1/2-1/2','*'];      // PGN 惯例结果码
-const INIT_FEN='rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1';
 const SAVE_KEY='xiangqi_save_v2';
 const SAVE_KEY_V1='xiangqi_save_v1';                 // 已淘汰：启动即清理，不迁移
 const CONFIG_KEY='xiangqi_config_v1';
 
-/* ============ 协议：FEN 与规范坐标串 ============ */
-/* FEN 6 字段：<局面> <走子方 w=红/b=黑> - - <半回合> <全回合>；rank 0（黑方底线）在前。
-   棋子字符大写红（K帥 A仕 B相 N馬 R車 C炮 P兵）、小写黑——与内部棋盘表示一致。 */
-function fenPosition(bd){
-  let s='';
-  for(let r=0;r<ROWS;r++){
-    let run=0;
-    for(let c=0;c<COLS;c++){
-      const p=bd[r][c];
-      if(!p){ run++; continue; }
-      if(run){ s+=run; run=0; }
-      s+=p;
-    }
-    if(run) s+=run;
-    if(r<ROWS-1) s+='/';
-  }
-  return s;
-}
-function sideToFen(s){ return s===RED?'w':'b'; }
-function fenToSide(t){
-  t=String(t).toLowerCase();
-  if(t==='w'||t==='r') return RED;                   // 宽容兼容 r=红
-  if(t==='b') return BLACK;
-  return null;
-}
-function boardToFen(bd,side){ return fenPosition(bd)+' '+sideToFen(side)+' - - 0 1'; }
-/* 局面指纹（判和/校验用）：FEN 局面字段 + 走子方，取代旧 posKey */
-function fenKey(bd,side){ return fenPosition(bd)+' '+sideToFen(side); }
-function parseFen(fen){
-  if(typeof fen!=='string') return null;
-  const parts=fen.trim().split(/\s+/);
-  if(parts.length<2) return null;
-  const side=fenToSide(parts[1]);
-  if(!side) return null;
-  const rows=parts[0].split('/');
-  if(rows.length!==ROWS) return null;
-  const valid=new Set(['K','A','B','N','R','C','P','k','a','b','n','r','c','p']);
-  const bd=[]; let kK=0, kk=0;
-  for(const row of rows){
-    const line=[];
-    for(const ch of row){
-      if(ch>='1'&&ch<='9'){ for(let i=0;i<+ch;i++) line.push(null); }
-      else if(valid.has(ch)){ line.push(ch); if(ch==='K') kK++; else if(ch==='k') kk++; }
-      else return null;
-    }
-    if(line.length!==COLS) return null;
-    bd.push(line);
-  }
-  if(kK!==1||kk!==1) return null;                    // 双方各恰一个将/帅
-  return { board:bd, side };
-}
-/* 规范坐标串：<起列><起行><止列><止行>；列 a-i = 0-8，行 0-9 = 0-9（0=黑方底线）。
-   如 红炮 (7,7)→(7,4) 记作 h7e7。风格与 UCI-象棋实现一致。 */
-function moveToStr(from,to){
-  return String.fromCharCode(97+from[1])+from[0]+String.fromCharCode(97+to[1])+to[0];
-}
-function moveFromStr(s){
-  if(typeof s!=='string') return null;
-  const m=s.match(/^([a-i])([0-9])([a-i])([0-9])$/);
-  if(!m) return null;
-  return { from:[+m[2], m[1].charCodeAt(0)-97], to:[+m[4], m[3].charCodeAt(0)-97] };
-}
-/* 连接码 base64url：手写实现，不依赖 atob/btoa（浏览器与测试沙箱通用）。
-   联机信令（Phase 2）用：XQ1:<base64url(JSON{v,t,sdp})> */
-const B64CH='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-function b64urlEncode(str){
-  const bytes=[];
-  for(const ch of str){
-    const cp=ch.codePointAt(0);
-    if(cp<0x80) bytes.push(cp);
-    else if(cp<0x800) bytes.push(0xC0|(cp>>6), 0x80|(cp&63));
-    else if(cp<0x10000) bytes.push(0xE0|(cp>>12), 0x80|((cp>>6)&63), 0x80|(cp&63));
-    else bytes.push(0xF0|(cp>>18), 0x80|((cp>>12)&63), 0x80|((cp>>6)&63), 0x80|(cp&63));
-  }
-  let out='';
-  for(let i=0;i<bytes.length;i+=3){
-    const b0=bytes[i], b1=bytes[i+1], b2=bytes[i+2];
-    out+=B64CH[b0>>2];
-    out+=B64CH[((b0&3)<<4)|((b1===undefined)?0:(b1>>4))];
-    out+=(b1===undefined)?'':B64CH[((b1&15)<<2)|((b2===undefined)?0:(b2>>6))];
-    out+=(b2===undefined)?'':B64CH[b2&63];
-  }
-  return out.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-}
-let B64IDX=null;
-function b64urlDecode(s){
-  if(!B64IDX){ B64IDX={}; for(let i=0;i<B64CH.length;i++) B64IDX[B64CH[i]]=i; }
-  s=String(s).replace(/-/g,'+').replace(/_/g,'/');
-  const pad=(4-(s.length%4))%4;
-  s+='===='.slice(0,pad);
-  const bytes=[];
-  for(let i=0;i<s.length;i+=4){
-    const q=[];
-    for(let j=0;j<4;j++){
-      const ch=s[i+j];
-      if(ch==='=') q.push(-1);
-      else{ const v=B64IDX[ch]; if(v===undefined) return null; q.push(v); }
-    }
-    if(q[1]===-1) return null;                       // 每组至少两个有效字符
-    const n=(q[0]<<18)|(q[1]<<12)|((q[2]===-1?0:q[2])<<6)|(q[3]===-1?0:q[3]);
-    bytes.push((n>>16)&255);
-    if(q[2]!==-1) bytes.push((n>>8)&255);
-    if(q[3]!==-1) bytes.push(n&255);
-  }
-  let out='', i=0;                                   // UTF-8 解码
-  while(i<bytes.length){
-    const b0=bytes[i++]; let cp;
-    if(b0<0x80) cp=b0;
-    else if((b0&0xE0)===0xC0) cp=((b0&0x1F)<<6)|(bytes[i++]&0x3F);
-    else if((b0&0xF0)===0xE0) cp=((b0&0x0F)<<12)|((bytes[i++]&0x3F)<<6)|(bytes[i++]&0x3F);
-    else cp=((b0&0x07)<<18)|((bytes[i++]&0x3F)<<12)|((bytes[i++]&0x3F)<<6)|(bytes[i++]&0x3F);
-    out+=String.fromCodePoint(cp);
-  }
-  return out;
-}
-function encodeConnCode(t,sdp){ return 'XQ1:'+b64urlEncode(JSON.stringify({v:1,t,sdp})); }
-function decodeConnCode(code){
-  const s=String(code||'').trim();
-  if(!s) return null;
-  if(/^v=0/.test(s)) return { raw:true, t:null, sdp:s };   // 原始 SDP：offer/answer 由本地角色决定
-  if(!s.startsWith('XQ1:')) return null;
-  const json=b64urlDecode(s.slice(4));
-  if(json===null) return null;
-  let obj; try{ obj=JSON.parse(json); }catch(e){ return null; }
-  if(!obj||obj.v!==1||typeof obj.sdp!=='string'||!obj.sdp) return null;
-  if(obj.t!=='offer'&&obj.t!=='answer') return null;
-  return { raw:false, t:obj.t, sdp:obj.sdp };
-}
+/* 全局唯一对局引擎（联机时同一实例由 NetGame 驱动远端着法） */
+const engine=new Engine();
 
 /* ============ UI 状态（对局状态归 Engine 所有） ============ */
 let sel=null, legalTargets=[], moving=false, soundOn=true;
 let replayRec=null, replayList=[], replayPos=0, replayActive=false, replayTimer=null;
-const CN_NUM=['一','二','三','四','五','六','七','八','九'];
-// 记谱专用棋子名（常用简体写法，与棋盘上的繁体棋子字面不同但约定俗成）
-const NOTATION_NAME={
-  r:{ k:'帅', a:'仕', b:'相', n:'马', r:'车', c:'炮', p:'兵' },
-  b:{ k:'将', a:'士', b:'象', n:'马', r:'车', c:'炮', p:'卒' }
-};
 
 /* ============ 音效（Web Audio 合成，无需音频文件） ============ */
 let AC=null;
@@ -458,325 +424,12 @@ function drawBoard(){
   s.innerHTML=g;
 }
 
-/* ============ 初始局面 ============ */
-function initBoard(){ return parseFen(INIT_FEN).board; }
-const sideOf=p=>p?p.toUpperCase()===p?RED:BLACK:null;
-const inBoard=(r,c)=>r>=0&&r<ROWS&&c>=0&&c<COLS;
-
-/* ============ 走法生成 ============ */
-function pseudoMoves(bd,r,c){
-  const p=bd[r][c]; if(!p) return [];
-  const side=sideOf(p), t=p.toLowerCase(), mv=[];
-  const add=(rr,cc)=>{ if(inBoard(rr,cc)&&sideOf(bd[rr][cc])!==side) mv.push([rr,cc]); };
-  const ray=(dr,dc,captureOnly)=>{
-    let rr=r+dr,cc=c+dc;
-    while(inBoard(rr,cc)){
-      if(captureOnly){ if(bd[rr][cc]){ add(rr,cc); break; } }
-      else{
-        if(bd[rr][cc]){ add(rr,cc); break; }
-        mv.push([rr,cc]);
-      }
-      rr+=dr; cc+=dc;
-    }
-  };
-  switch(t){
-    case 'k': // 将/帅：九宫内一步直走
-      for(const[dr,dc]of[[1,0],[-1,0],[0,1],[0,-1]]){
-        const rr=r+dr,cc=c+dc;
-        if(cc<3||cc>5) continue;
-        if(side===RED&&!(rr>=7&&rr<=9))continue;
-        if(side===BLACK&&!(rr>=0&&rr<=2))continue;
-        add(rr,cc);
-      }break;
-    case 'a': // 士：九宫内斜一步
-      for(const[dr,dc]of[[1,1],[1,-1],[-1,1],[-1,-1]]){
-        const rr=r+dr,cc=c+dc;
-        if(cc<3||cc>5)continue;
-        if(side===RED&&!(rr>=7&&rr<=9))continue;
-        if(side===BLACK&&!(rr>=0&&rr<=2))continue;
-        add(rr,cc);
-      }break;
-    case 'b': // 象：田字斜两步，塞象眼，不过河
-      for(const[dr,dc]of[[2,2],[2,-2],[-2,2],[-2,-2]]){
-        const rr=r+dr,cc=c+dc;
-        if(!inBoard(rr,cc))continue;
-        if(side===RED&&rr<5)continue;
-        if(side===BLACK&&rr>4)continue;
-        if(bd[r+dr/2][c+dc/2])continue; // 塞象眼
-        add(rr,cc);
-      }break;
-    case 'n': // 马：日字，蹩马腿
-      for(const[dr,dc,lr,lc]of[[-2,-1,-1,0],[-2,1,-1,0],[2,-1,1,0],[2,1,1,0],[-1,-2,0,-1],[1,-2,0,-1],[-1,2,0,1],[1,2,0,1]]){
-        if(!inBoard(r+dr,c+dc))continue;
-        if(bd[r+lr][c+lc])continue; // 蹩马腿
-        add(r+dr,c+dc);
-      }break;
-    case 'r': // 车：直线
-      ray(1,0);ray(-1,0);ray(0,1);ray(0,-1);break;
-    case 'c': // 炮：直线走，隔一子吃
-      for(const[dr,dc]of[[1,0],[-1,0],[0,1],[0,-1]]){
-        let rr=r+dr,cc=c+dc,screen=false;
-        while(inBoard(rr,cc)){
-          const q=bd[rr][cc];
-          if(!screen){ if(q) screen=true; else mv.push([rr,cc]); }
-          else{ if(q){ if(sideOf(q)!==side) mv.push([rr,cc]); break; } }
-          rr+=dr;cc+=dc;
-        }
-      }break;
-    case 'p': // 兵/卒：一次一步，过河可横走，永不后退
-      const fwd=side===RED?-1:1;
-      add(r+fwd,c);
-      const crossed=side===RED? r<=4 : r>=5;
-      if(crossed){ add(r,c-1); add(r,c+1); }
-      break;
-  }
-  return mv;
-}
-
-/* 找将 */
-function findKing(bd,side){
-  const k= side===RED?'K':'k';
-  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++) if(bd[r][c]===k) return [r,c];
-  return null;
-}
-/* (r,c) 是否被 bySide 攻击（含白脸将规则） */
-function attacked(bd,r,c,bySide){
-  for(let i=0;i<ROWS;i++)for(let j=0;j<COLS;j++){
-    const p=bd[i][j];
-    if(p&&sideOf(p)===bySide){
-      if(pseudoMoves(bd,i,j).some(([rr,cc])=>rr===r&&cc===c)) return true;
-    }
-  }
-  // 白脸将：bySide 的将/帅与受攻击格的将/帅同列照面，视为互吃
-  const k=findKing(bd,bySide);
-  if(k&&k[1]===c){
-    let blocked=false;
-    const lo=Math.min(k[0],r),hi=Math.max(k[0],r);
-    for(let rr=lo+1;rr<hi;rr++) if(bd[rr][c]){ blocked=true;break; }
-    if(!blocked) return true;
-  }
-  return false;
-}
-function inCheck(bd,side){
-  const k=findKing(bd,side);
-  return k? attacked(bd,k[0],k[1], side===RED?BLACK:RED) : false;
-}
-/* 合法走法（不能送将/送帅照面） */
-function legalMoves(bd,r,c){
-  const p=bd[r][c]; if(!p)return[];
-  const side=sideOf(p);
-  return pseudoMoves(bd,r,c).filter(([rr,cc])=>{
-    const copy=bd.map(row=>row.slice());
-    copy[rr][cc]=copy[r][c]; copy[r][c]=null;
-    return !inCheck(copy,side);
-  });
-}
-function hasAnyLegalMove(bd,side){
-  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
-    const p=bd[r][c];
-    if(p&&sideOf(p)===side&&legalMoves(bd,r,c).length) return true;
-  }
-  return false;
-}
-
-/* ============ 中文记谱 ============ */
-/* 标准中文记谱：红方用汉字数字（九→一，从红方右侧起），黑方用阿拉伯数字（1→9，从黑方右侧起）。
-   直线子力（车炮兵将）进退记"步数"，斜线子力（马相仕）及所有平移动记"目标纵线"。
-   同列同类子力自动加 前/中/后 区分。必须在走子之前调用。 */
-function moveToNotation(bd, fr, fc, tr, tc){
-  const p=bd[fr][fc], side=sideOf(p), t=p.toLowerCase(), isRed=side===RED;
-  const name=NOTATION_NAME[side][t];
-  const fileOf=c=> isRed ? CN_NUM[8-c] : String(c+1);
-  // 找同列的同种己方棋子，用于 前/后 区分
-  const same=[];
-  for(let r=0;r<ROWS;r++){
-    const q=bd[r][fc];
-    if(q&&sideOf(q)===side&&q.toLowerCase()===t) same.push(r);
-  }
-  let head;
-  if(same.length>=2){
-    // 红方行号小者为"前"，黑方行号大者为"前"
-    const sorted= isRed ? same.slice().sort((a,b)=>a-b) : same.slice().sort((a,b)=>b-a);
-    const idx=sorted.indexOf(fr);
-    // 2枚:前/后；3枚:前/中/后；
-    // 4枚及以上(只可能出现兵/卒)：官方记谱无唯一约定，按常见软件惯例
-    // 前三枚用 前/中/后，其余一律记"后"
-    let pos;
-    if(sorted.length===2) pos = idx===0?'前':'后';
-    else if(idx<3) pos=['前','中','后'][idx];
-    else pos='后';
-    head=pos+name;
-  }else{
-    head=name+fileOf(fc);
-  }
-  const dr=tr-fr, fwd= isRed ? dr<0 : dr>0;
-  if(tc===fc){                       // 纵线移动：记步数
-    const verb=fwd?'进':'退', steps=Math.abs(dr);
-    return head+verb+(isRed?CN_NUM[steps-1]:String(steps));
-  }
-  if(tr===fr) return head+'平'+fileOf(tc);          // 横线移动：记目标纵线
-  return head+(fwd?'进':'退')+fileOf(tc);           // 斜线（马相仕）：记目标纵线
-}
-
-/* ============ 对局引擎（纯逻辑状态机，不含 DOM） ============
-   API 与 C++ 版 core::Game 对齐（tryMove/undo/reset/loadFen/addListener），
-   联机时服务器可跑同一引擎做权威校验。UI 只负责渲染与输入。 */
-/* 从起始棋盘重放 list 的前 n 步，得到局面（悔棋/回放共用） */
-function boardAfterMoves(startBd,list,n){
-  const bd=startBd.map(row=>row.slice());
-  for(let i=0;i<n;i++){
-    const m=list[i];
-    bd[m.to[0]][m.to[1]]=bd[m.from[0]][m.from[1]];
-    bd[m.from[0]][m.from[1]]=null;
-  }
-  return bd;
-}
-class Engine {
-  constructor(){ this._ls=[]; this.reset(INIT_FEN); }
-  addListener(fn){ this._ls.push(fn); }
-  removeListener(fn){ const i=this._ls.indexOf(fn); if(i>=0) this._ls.splice(i,1); }
-  _notify(){ for(const fn of this._ls) fn(this); }
-
-  /* 开新局：startFen 缺省为初始局面；非法 FEN 返回 false */
-  reset(startFen){
-    const pf=parseFen(startFen||INIT_FEN);
-    if(!pf) return false;
-    this.startFen=boardToFen(pf.board,pf.side);
-    this.side0=pf.side;
-    this.board=pf.board;
-    this.turn=pf.side;
-    this.moves=[]; this.repCount={}; this.repCount[fenKey(this.board,this.turn)]=1;
-    this.lastMove=null; this.gameOver=false; this.matedKing=null;
-    this.result='*'; this.endKind=null; this.winner=null;
-    this._notify();
-    return true;
-  }
-  /* 替换棋盘与走子方（回放/自定义局面用）：清空着法表与派生状态 */
-  setPosition(bd,side){
-    this.startFen=boardToFen(bd,side);
-    this.side0=side;
-    this.board=bd; this.turn=side;
-    this.moves=[]; this.repCount={}; this.repCount[fenKey(bd,side)]=1;
-    this.lastMove=null; this.gameOver=false; this.matedKing=null;
-    this.result='*'; this.endKind=null; this.winner=null;
-    this._notify();
-  }
-  fen(){ return boardToFen(this.board,this.turn); }
-  legalTargets(from){
-    const p=this.board[from[0]][from[1]];
-    if(!p) return [];
-    return legalMoves(this.board,from[0],from[1]);
-  }
-  /* 走子：mv 为坐标串（'h7e7'）或 {from,to}。
-     成功返回 {ok:true, text, suffix, captured, mover, check, endKind}；
-     失败返回 {ok:false, reason}（badmove/nopiece/wrongturn/illegal/over）。 */
-  applyMove(mv){
-    if(this.gameOver) return {ok:false,reason:'over'};
-    const pos = typeof mv==='string' ? moveFromStr(mv)
-              : (mv && Array.isArray(mv.from) && Array.isArray(mv.to) ? mv : null);
-    if(!pos) return {ok:false,reason:'badmove'};
-    const [fr,fc]=pos.from, [tr,tc]=pos.to;
-    if(!inBoard(fr,fc)||!inBoard(tr,tc)) return {ok:false,reason:'badmove'};
-    const p=this.board[fr][fc];
-    if(!p) return {ok:false,reason:'nopiece'};
-    if(sideOf(p)!==this.turn) return {ok:false,reason:'wrongturn'};
-    if(!legalMoves(this.board,fr,fc).some(([rr,cc])=>rr===tr&&cc===tc)) return {ok:false,reason:'illegal'};
-    const note=moveToNotation(this.board,fr,fc,tr,tc);   // 记谱必须在走子之前
-    const captured=this.board[tr][tc]||null;
-    const mover=this.turn;
-    this.board[tr][tc]=p; this.board[fr][fc]=null;
-    this.lastMove={from:[fr,fc],to:[tr,tc]};
-    this.turn = this.turn===RED?BLACK:RED;
-    let suffix='';
-    if(!hasAnyLegalMove(this.board,this.turn)){          // 对方无合法着法：绝杀/困毙
-      this.gameOver=true;
-      this.matedKing=findKing(this.board,this.turn);
-      this.endKind = inCheck(this.board,this.turn) ? 'checkmate' : 'stalemate';
-      this.winner = this.turn===RED?BLACK:RED;
-      this.result = this.winner===RED?'1-0':'0-1';
-      suffix = this.endKind==='checkmate'?'（绝杀）':'（困毙）';
-    }else if(inCheck(this.board,this.turn)){
-      suffix='（将军）';
-    }
-    const key=fenKey(this.board,this.turn);              // 重复局面判和：同一局面第三次出现
-    this.repCount[key]=(this.repCount[key]||0)+1;
-    if(!this.gameOver && this.repCount[key]>=3){
-      this.gameOver=true; this.endKind='repetition'; this.winner=null; this.result='1/2-1/2';
-      suffix='（重复判和）';
-    }
-    this.moves.push({ mv:moveToStr([fr,fc],[tr,tc]), side:mover, from:[fr,fc], to:[tr,tc],
-                      key, text:note+suffix, captured });
-    this._notify();
-    return { ok:true, text:note+suffix, suffix, captured, mover,
-             check:!this.gameOver && inCheck(this.board,this.turn),
-             endKind:this.gameOver?this.endKind:null };
-  }
-  /* 悔棋：从起始局面重放重建（步数无上限），同步回退重复计数与派生状态 */
-  undo(){
-    if(!this.moves.length) return false;
-    const last=this.moves[this.moves.length-1];
-    if(this.repCount[last.key]>0){
-      this.repCount[last.key]--;
-      if(this.repCount[last.key]<=0) delete this.repCount[last.key];
-    }
-    this.moves.pop();
-    const base=parseFen(this.startFen);
-    this.board=boardAfterMoves(base.board,this.moves,this.moves.length);
-    this.turn = this.moves.length%2===0 ? this.side0 : (this.side0===RED?BLACK:RED);
-    this.lastMove = this.moves.length ? {from:this.moves[this.moves.length-1].from, to:this.moves[this.moves.length-1].to} : null;
-    this.gameOver=false; this.matedKing=null; this.result='*'; this.endKind=null; this.winner=null;
-    this._notify();
-    return true;
-  }
-  /* 序列化为标准对局记录（存档/导出/联机同步共用） */
-  toRecord(){
-    return { format:RECORD_FORMAT, startFen:this.startFen,
-             moves:this.moves.map(m=>m.mv), result:this.result,
-             meta:{ date:new Date().toISOString().slice(0,10) } };
-  }
-  /* 导入对局记录：校验 + 重放，失败返回 false */
-  loadRecord(rec){
-    if(!validRecord(rec)) return false;
-    const st=replayFrom(rec.startFen,rec.moves);
-    if(!st) return false;
-    this.startFen=st.startFen; this.side0=st.side0;
-    this.board=st.board; this.turn=st.turn;
-    this.moves=st.moves; this.repCount=st.repCount; this.lastMove=st.lastMove;
-    this.gameOver=st.gameOver; this.matedKing=st.matedKing;
-    this.result=st.result; this.endKind=st.endKind; this.winner=st.winner;
-    this._notify();
-    return true;
-  }
-}
-const engine=new Engine();
-
-/* 从起始局面逐步重放校验：任一步非法（或终局后仍有着法）返回 null */
-function replayFrom(startFen,mvList){
-  const eng=new Engine();
-  if(!eng.reset(startFen)) return null;
-  if(!Array.isArray(mvList)) return null;
-  for(const mv of mvList){
-    const r=eng.applyMove(mv);
-    if(!r.ok) return null;
-  }
-  return eng;
-}
-/* 记录校验：格式、FEN、着法串、逐步重放合法性、result 与重放推演一致（防篡改） */
-function validRecord(rec){
-  if(!rec||typeof rec!=='object'||rec.format!==RECORD_FORMAT) return false;
-  if(!parseFen(rec.startFen)) return false;
-  if(!Array.isArray(rec.moves)) return false;
-  for(const mv of rec.moves) if(!moveFromStr(mv)) return false;
-  if(rec.result!=null && RESULT_CODES.indexOf(rec.result)<0) return false;
-  const st=replayFrom(rec.startFen,rec.moves);
-  if(!st) return false;
-  if((rec.result||'*')!==st.result) return false;
-  return true;
-}
-
 /* ============ 渲染 ============ */
 const wrap=document.getElementById('boardWrap');
-function px(r,c){ return [MG+c*CELL-26, MG+r*CELL-26]; } // 棋子 52px
+/* 执黑视角：联机执黑时棋盘旋转 180°（黑在下、红在上）。纯显示层——
+   坐标串/记谱/FEN/标记数据均不变；SVG 盘面 180° 对称（含楚河汉界），无需重绘 */
+function boardFlipped(){ return !!(net&&net.mySide===BLACK); }
+function px(r,c){ if(boardFlipped()){ r=ROWS-1-r; c=COLS-1-c; } return [MG+c*CELL-26, MG+r*CELL-26]; } // 棋子 52px
 /* 棋子 DOM 按"格子"复用：空位才新建、有子只更新类名。
    这样 doMove 里把棋子元素挪到新格子时，CSS transition 才能产生滑动动画；
    悔棋/重开/回放等整盘变化则用 rebuildPieces 全量重建 */
@@ -817,9 +470,14 @@ function render(){
     }
   }
   const dotColor = engine.turn===RED?'#e74c3c':'#333';
-  document.getElementById('status').innerHTML =
-    engine.gameOver ? '对局结束'
+  let st = engine.gameOver ? '对局结束'
     : `<span class="dot" style="background:${dotColor}"></span>${engine.turn===RED?'红方走棋':'黑方走棋'}${inCheck(bd,engine.turn)?' ⚠️ 将军!':''}`;
+  if(net && net.state!=='closed'){
+    st += net.state==='playing'
+      ? `<br><span style="font-size:13px">联机中 · 我执${net.mySide===RED?'红':'黑'}${net.mySide===engine.turn?'（轮到我）':''}</span>`
+      : `<br><span style="font-size:13px">联机${net.state==='ended'?'（已结束）':'（连接中…）'}</span>`;
+  }
+  document.getElementById('status').innerHTML = st;
 }
 
 /* 记谱面板：每行一个回合，左红右黑（回放模式下显示已回放的部分） */
@@ -852,6 +510,8 @@ function onCell(r,c){
 
 /* 结果码 → 中文结算文案（UI 显示用） */
 function endLabel(result,endKind,winner){
+  if(endKind==='resign') return (winner===RED?'红方胜！':'黑方胜！')+'（对方认输）';
+  if(endKind==='agreement') return '和棋！（双方协议）';
   if(result==='1/2-1/2') return '和棋！同一局面出现三次';
   if(result==='1-0'||result==='0-1'){
     const win=winner===RED?'红方胜！':'黑方胜！';
@@ -861,10 +521,23 @@ function endLabel(result,endKind,winner){
 }
 
 function doMove(fr,fc,tr,tc){
-  const r=engine.applyMove(moveToStr([fr,fc],[tr,tc]));
-  if(!r.ok) return;                                    // UI 只会提供合法着法，此为兜底
-  /* 滑动动画：把棋子的 DOM 元素直接挪到目标格（CSS transition 负责滑动），
-     被吃棋子缩小淡出；动画期间用 moving 屏蔽点击 */
+  const mv=moveToStr([fr,fc],[tr,tc]);
+  let r;
+  if(netActive()){                       // 联机：经 NetGame 校验+应用并广播（不写本地存档）
+    r=net.sendMove(mv);
+    if(!r.ok) return;
+    moveVisuals(fr,fc,tr,tc,r);
+  }else{
+    r=engine.applyMove(mv);
+    if(!r.ok) return;                    // UI 只会提供合法着法，此为兜底
+    moveVisuals(fr,fc,tr,tc,r);
+    saveGame();
+  }
+}
+/* 走子视觉管线（本地与远着共用）：滑动动画 + 音效 + 将军/终局提示。
+   棋子 DOM 元素直接挪到目标格（CSS transition 负责滑动），被吃棋子缩小淡出；
+   动画期间用 moving 屏蔽点击 */
+function moveVisuals(fr,fc,tr,tc,r){
   const movedEl=pieceEls[fr][fc]; pieceEls[fr][fc]=null;
   const capEl=pieceEls[tr][tc];  pieceEls[tr][tc]=null;
   if(capEl){ capEl.classList.add('captured'); setTimeout(()=>capEl.remove(),220); }
@@ -878,12 +551,14 @@ function doMove(fr,fc,tr,tc){
   if(engine.gameOver) sndWin();
   else if(r.check) sndCheck();
   else if(r.captured) sndCapture(); else sndMove();
-  if(engine.gameOver){
-    document.getElementById('ovTitle').textContent=endLabel(engine.result,engine.endKind,engine.winner);
-    document.getElementById('overlay').classList.add('show');
-  }
+  if(engine.gameOver) showEndOverlay();
   sel=null; legalTargets=[];
-  renderRecord(); render(); saveGame();
+  renderRecord(); render();
+}
+/* 终局弹窗（本地与联机共用） */
+function showEndOverlay(){
+  document.getElementById('ovTitle').textContent=endLabel(engine.result,engine.endKind,engine.winner);
+  document.getElementById('overlay').classList.add('show');
 }
 
 /* ============ 持久化（v2：存档即对局记录；v1 已淘汰） ============ */
@@ -913,7 +588,7 @@ const DEFAULT_CONFIG={
   format:CONFIG_FORMAT,
   player:{ name:'' },
   net:{
-    mode:'manual',              // manual=手动信令 | relay=中转信令（预留扩展）
+    mode:'manual',              // manual=手动信令 | relay=中转信令 | server=服务器中转(非P2P)
     relayHost:'',
     relayPort:9001,
     relayPath:'/',
@@ -928,7 +603,7 @@ function validConfig(c){
   if(!c.player||typeof c.player.name!=='string') return false;
   const n=c.net;
   if(!n||typeof n!=='object') return false;
-  if(n.mode!=='manual'&&n.mode!=='relay') return false;
+  if(n.mode!=='manual'&&n.mode!=='relay'&&n.mode!=='server') return false;
   if(typeof n.relayHost!=='string') return false;
   if(!Number.isInteger(n.relayPort)||n.relayPort<1||n.relayPort>65535) return false;
   if(typeof n.relayPath!=='string') return false;
@@ -956,7 +631,7 @@ function applySoundConfig(){
 }
 function updateNetVisibility(){
   document.getElementById('cfgRelay').style.display =
-    document.getElementById('cfgMode').value==='relay' ? '' : 'none';
+    document.getElementById('cfgMode').value!=='manual' ? '' : 'none';
 }
 function configToForm(c){
   document.getElementById('cfgName').value=c.player.name;
@@ -978,7 +653,7 @@ function readFormToConfig(){
     format:CONFIG_FORMAT,
     player:{ name:document.getElementById('cfgName').value.trim().slice(0,24) },
     net:{
-      mode:document.getElementById('cfgMode').value==='relay'?'relay':'manual',
+      mode:(m=>(m==='relay'||m==='server')?m:'manual')(document.getElementById('cfgMode').value),
       relayHost:document.getElementById('cfgHost').value.trim(),
       relayPort:port,
       relayPath:document.getElementById('cfgPath').value.trim()||'/',
@@ -1011,8 +686,10 @@ document.getElementById('cfgReset').onclick=()=>{
 };
 
 /* ============ 控制按钮 ============ */
-/* 开新局：复位引擎与 UI 状态、退出回放、清除存档 */
+/* 开新局：复位引擎与 UI 状态、退出回放、清除存档；联机会话未结束时禁止 */
 function restart(){
+  if(netBusy()){ alert('联机对局进行中：请先在 🌐 联机面板中离开，再开新局'); return; }
+  if(net) netTeardown();                            // 已结束/已断开的会话：清理后开本地新局
   stopReplayTimer();                                // 退出回放模式
   replayActive=false; replayRec=null; replayList=[]; replayPos=0;
   document.getElementById('replayBar').style.display='none';
@@ -1025,6 +702,7 @@ function restart(){
 }
 document.getElementById('btnRestart').onclick=()=>{ restart(); sndSelect(); };
 document.getElementById('btnUndo').onclick=()=>{
+  if(netBusy()){ alert('联机对局中禁用悔棋（PROTOCOL.md §7.4）'); return; }
   if(replayActive){ stopReplayTimer(); replayStep(-1); return; }  // 回放中悔棋=回退一步
   if(!engine.moves.length) return;
   engine.undo();                                 // 重放重建，同步回退重复计数/回合/上一步
@@ -1155,7 +833,10 @@ function startReplayTimer(){
   replayTimer=setInterval(()=>replayStep(1), ms);
   document.getElementById('rbPlay').textContent='⏸ 暂停';
 }
-document.getElementById('btnLoad').onclick=()=>document.getElementById('fileLoad').click();
+document.getElementById('btnLoad').onclick=()=>{
+  if(netActive()){ alert('联机对局中不能加载棋谱'); return; }
+  document.getElementById('fileLoad').click();
+};
 document.getElementById('fileLoad').onchange=function(){
   const f=this.files[0]; this.value='';
   if(!f) return;
@@ -1196,6 +877,359 @@ document.getElementById('rbPlay').onclick=()=>{ replayTimer ? stopReplayTimer() 
 document.getElementById('rbSpeed').onchange=()=>{ if(replayTimer) startReplayTimer(); };  // 播放中改间隔立即生效
 document.getElementById('rbExit').onclick=()=>restart();   // 退出回放并开新局
 
+/* ============ 联机（Phase 2：WebRTC DataChannel，手动/中转信令 + 服务器中转非 P2P） ============
+ * 结构：传输层（DataChannel 或 WebSocket 中继） → NetGame（net.js，协议状态机） → engine（规则）。
+ * 手动信令：XQ1 连接码人工互传（PROTOCOL.md §7.2 方案 A）；
+ * 中转信令：WebSocket 连到 tools/relay.js 哑转发器交换连接码（方案 B）；
+ * 服务器中转：对局数据整条经 tools/serve.js 的 /ws 转发，不建 WebRTC（方案 C）。
+ * 信任模型见 PROTOCOL.md §7.1：确定性重放 + fenKey 核对，无权威裁决。 */
+let net=null, rtc=null, dc=null, ws=null;
+let netRole=null;            // 'host' | 'guest'
+let netViaRelay=false;
+let netDataViaServer=false;  // 服务器中转模式：对局数据经 serve.js /ws
+let netSrvJoined=false;      // 已加入房间（隐藏建房/加入按钮区）
+let netWsClosing=false;      // 主动关闭 ws：抑制 onclose 的断线报错
+let netView='menu';          // 'menu' | 'host' | 'guest' | 'game'
+
+function netActive(){ return !!net && net.state!=='closed'; }
+function netBusy(){ return netActive() && net.state!=='ended'; }
+function $(id){ return document.getElementById(id); }
+
+function onFileProtocol(){ return typeof location!=='undefined' && !!location && location.protocol==='file:'; }
+function iceFailMsg(){
+  if(onFileProtocol()) return 'ICE 连接失败：当前以 file:// 方式打开，浏览器可能限制点对点连接。请运行 node tools/serve.js 后通过 http://127.0.0.1:8000/xiangqi.html 访问重试。';
+  return 'ICE 连接失败：候选地址无法连通。跨 NAT 请在 ⚙ 设置 → 高级 配置 STUN/TURN；同局域网仍失败请检查防火墙或代理/拦截类扩展。';
+}
+function iceConfig(){
+  const n=config.net, iceServers=[];
+  for(const u of n.stunUrls){ const t=String(u).trim(); if(t) iceServers.push({urls:t}); }
+  if(n.turnUrl) iceServers.push({urls:n.turnUrl, username:n.turnUser||undefined, credential:n.turnPass||undefined});
+  return { iceServers };
+}
+function netTransport(){
+  return {
+    send(obj){ if(dc&&dc.readyState==='open') dc.send(JSON.stringify(obj)); },
+    close(){ try{ if(dc) dc.close(); }catch(e){} try{ if(rtc) rtc.close(); }catch(e){} }
+  };
+}
+function wireDC(ch){
+  dc=ch;
+  dc.onopen=()=>{ if(net){ net.opened(); netSetStatus('已连接，协商阵营…'); } };
+  dc.onmessage=ev=>{ let m; try{ m=JSON.parse(ev.data); }catch(e){ return; } if(net) net.feed(m); };
+  dc.onclose=()=>{ if(net) net.peerLeft(); };
+}
+function newNetGame(wantSide){
+  net=new NetGame(engine,netTransport(),{ name:config.player.name||'', wantSide });
+  net.onEvent=netEvent;
+}
+/* 等待 ICE 收集完成（Phase 2 不做 trickle：收集完才生成连接码） */
+function iceComplete(pc){
+  return new Promise((res,rej)=>{
+    if(pc.iceGatheringState==='complete'){ res(); return; }
+    const chk=()=>{ if(pc.iceGatheringState==='complete'){ clearTimeout(to); pc.removeEventListener('icegatheringstatechange',chk); res(); } };
+    const to=setTimeout(()=>{ pc.removeEventListener('icegatheringstatechange',chk); rej(new Error('ICE 收集超时（60 秒）')); },60000);
+    pc.addEventListener('icegatheringstatechange',chk);
+  });
+}
+function newPeerConnection(){
+  if(typeof RTCPeerConnection==='undefined'){ alert('当前浏览器不支持 WebRTC'); return false; }
+  rtc=new RTCPeerConnection(iceConfig());
+  rtc.oniceconnectionstatechange=()=>{
+    if(rtc&&rtc.iceConnectionState==='failed') netFail(iceFailMsg());
+  };
+  return true;
+}
+
+/* ---- NetGame 事件 → UI ---- */
+function netEvent(type,d){
+  switch(type){
+    case 'start':
+      setNetView('game');
+      $('btnUndo').disabled=true;
+      netSetStatus(`对局开始：我执${net.mySide===RED?'红':'黑'}${d.peerName?'，对手 '+d.peerName:''}`);
+      rebuildPieces();   // 执黑则棋盘旋转 180°（视角在阵营确定时才可知）
+      break;
+    case 'remote-move':{
+      const pos=moveFromStr(d.mv);
+      if(pos){ sel=null; legalTargets=[]; moveVisuals(pos.from[0],pos.from[1],pos.to[0],pos.to[1],d.result); }
+      updateNetGameInfo();
+      break;
+    }
+    case 'resynced':
+      sel=null; legalTargets=[];
+      renderRecord(); rebuildPieces(); render();
+      netSetStatus('局面已重新同步');
+      break;
+    case 'peer-draw-offer':
+      if(confirm('对方提和，接受吗？')){ if(net) net.acceptDraw(); }
+      else if(net) net.declineDraw();
+      break;
+    case 'peer-draw-decline': netSetStatus('对方拒绝了和棋请求'); break;
+    case 'end': showEndOverlay(); updateNetGameInfo(); break;
+    case 'desync': alert('双方局面不一致（desync），对局已终止'); netTeardown(); break;
+    case 'fatal': netFail('联机错误：'+(d.reason||'未知')); break;
+    case 'peer-left':
+      netSetStatus('对方已断开连接');
+      $('btnUndo').disabled=false;
+      render();
+      break;
+    default: break;
+  }
+}
+function updateNetGameInfo(){
+  if(!net) return;
+  $('netGameInfo').textContent = net.mySide
+    ? `我执${net.mySide===RED?'红':'黑'} · 第 ${engine.moves.length} 步 · ` +
+      (net.state==='playing' ? (net.mySide===engine.turn?'轮到我走棋':'等待对方…')
+       : net.state==='ended' ? '对局结束' : '连接中…')
+    : '握手中…';
+}
+function netSetStatus(t){ const el=$('netState'); if(el) el.textContent=t; }
+function netFail(msg){ alert(msg); netTeardown(); }
+function netTeardown(){
+  try{ if(net) net.leave(); }catch(e){}
+  try{ if(ws&&ws.readyState<=1) ws.close(); }catch(e){}
+  net=null; rtc=null; dc=null; ws=null; netRole=null; netViaRelay=false;
+  netDataViaServer=false; netSrvJoined=false; netWsClosing=false;
+  $('btnUndo').disabled=false;
+  setNetView('menu'); netSetStatus('未连接');
+  rebuildPieces();   // 恢复常规朝向（红在下）
+}
+
+/* ---- 面板视图 ---- */
+function setNetView(v){ netView=v; renderNetPanel(); }
+function renderNetPanel(){
+  $('netMenu').style.display=netView==='menu'?'':'none';
+  $('netHostView').style.display=netView==='host'?'':'none';
+  $('netGuestView').style.display=netView==='guest'?'':'none';
+  $('netGameView').style.display=netView==='game'?'':'none';
+  $('netLeave').style.display=netRole?'':'none';
+  $('netManualBox').style.display=config.net.mode==='manual'?'':'none';
+  $('netRelayBox').style.display=config.net.mode==='relay'?'':'none';
+  $('netSrvBox').style.display=(config.net.mode==='server'&&!netSrvJoined)?'':'none';
+  $('netFileHint').style.display=onFileProtocol()?'':'none';
+  if(netView==='game') updateNetGameInfo();
+}
+
+/* ---- 手动信令 · 房主 ---- */
+$('netHost').onclick=async ()=>{
+  if(!newPeerConnection()) return;
+  netRole='host'; netViaRelay=false;
+  setNetView('host');
+  $('netOfferOut').value=''; $('netHostStep2').style.display='none'; $('netGathering').style.display='';
+  wireDC(rtc.createDataChannel('game',{ordered:true}));
+  newNetGame(RED);                       // 房主固定执红（wantSide 互补 → 阵营确定）
+  netSetStatus('正在创建对局…');
+  try{
+    const offer=await rtc.createOffer();
+    await rtc.setLocalDescription(offer);
+    netSetStatus('正在收集网络信息…');
+    await iceComplete(rtc);
+    $('netOfferOut').value=encodeConnCode('offer',rtc.localDescription.sdp);
+    $('netGathering').style.display='none';
+    $('netHostStep2').style.display='';
+    netSetStatus('连接码已生成：发给对方，然后等待并粘贴应答');
+  }catch(e){ netFail('创建连接码失败：'+((e&&e.message)||e)); }
+};
+$('netAnswerOk').onclick=async ()=>{
+  const dec=decodeConnCode($('netAnswerIn').value);
+  if(!dec||dec.t!=='answer'){ alert('应答连接码无效'); return; }
+  try{ await rtc.setRemoteDescription({type:'answer',sdp:dec.sdp}); netSetStatus('正在建立连接…'); }
+  catch(e){ alert('设置应答失败：'+((e&&e.message)||e)); }
+};
+
+/* ---- 手动信令 · 客方 ---- */
+$('netJoin').onclick=()=>{
+  if(!newPeerConnection()) return;
+  netRole='guest'; netViaRelay=false;
+  setNetView('guest');
+  $('netOfferIn').value=''; $('netAnswerOut').value=''; $('netGuestStep2').style.display='none';
+  rtc.ondatachannel=ev=>{ wireDC(ev.channel); newNetGame(BLACK); };  // 加入方固定执黑
+  netSetStatus('粘贴房主的连接码');
+};
+$('netOfferOk').onclick=async ()=>{
+  const dec=decodeConnCode($('netOfferIn').value);
+  if(!dec||dec.t!=='offer'){ alert('连接码无效'); return; }
+  try{
+    await rtc.setRemoteDescription({type:'offer',sdp:dec.sdp});
+    netSetStatus('正在生成应答…');
+    const ans=await rtc.createAnswer();
+    await rtc.setLocalDescription(ans);
+    await iceComplete(rtc);
+    $('netAnswerOut').value=encodeConnCode('answer',rtc.localDescription.sdp);
+    $('netGuestStep2').style.display='';
+    netSetStatus('应答已生成：发回房主后等待连接');
+  }catch(e){ netFail('生成应答失败：'+((e&&e.message)||e)); }
+};
+
+/* ---- 中转信令（tools/relay.js 哑转发器） ---- */
+function genRoom(){
+  const CH='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s=''; for(let i=0;i<6;i++) s+=CH[Math.floor(Math.random()*CH.length)];
+  return s;
+}
+function relayUrl(){
+  const n=config.net, host=String(n.relayHost||'').trim();
+  if(!host) return null;
+  let path=String(n.relayPath||'/');
+  if(path[0]!=='/') path='/'+path;
+  return `${n.relayTLS?'wss':'ws'}://${host}:${n.relayPort}${path}`;
+}
+function wsConnect(url,onMsg){
+  return new Promise((res,rej)=>{
+    url=url||relayUrl();
+    if(!url){ rej(new Error('请先在 ⚙ 设置中填写中转服务器地址')); return; }
+    if(typeof WebSocket==='undefined'){ rej(new Error('当前浏览器不支持 WebSocket')); return; }
+    ws=new WebSocket(url);
+    ws.onopen=()=>res();
+    ws.onerror=()=>rej(new Error('无法连接中转服务器 '+url));
+    ws.onmessage=ev=>{ let m; try{ m=JSON.parse(ev.data); }catch(e){ return; } (onMsg||wsMessage)(m); };
+    ws.onclose=()=>{
+      const intentional=netWsClosing; netWsClosing=false;
+      if(!intentional&&netRole) netFail('与中转服务器断开连接');
+    };
+  });
+}
+function wsSend(obj){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(obj)); }
+function wsMessage(m){
+  if(m.t==='joined') netSetStatus('已进入房间 '+(m.room||'')+'，等待对方…');
+  else if(m.t==='peer-joined') netSetStatus('对方已加入，正在建立直连…');
+  else if(m.t==='sig'){
+    const dec=decodeConnCode(m.payload);
+    if(!dec) return;
+    if(netRole==='guest'&&dec.t==='offer') relayGuestAnswer(dec);
+    else if(netRole==='host'&&dec.t==='answer'&&rtc)
+      rtc.setRemoteDescription({type:'answer',sdp:dec.sdp}).then(()=>netSetStatus('正在建立连接…'),()=>netFail('设置应答失败'));
+  }
+}
+async function relayGuestAnswer(dec){
+  try{
+    await rtc.setRemoteDescription({type:'offer',sdp:dec.sdp});
+    const ans=await rtc.createAnswer();
+    await rtc.setLocalDescription(ans);
+    await iceComplete(rtc);
+    wsSend({t:'sig',payload:encodeConnCode('answer',rtc.localDescription.sdp)});
+    netSetStatus('应答已发送，等待连接…');
+  }catch(e){ netFail('应答失败：'+((e&&e.message)||e)); }
+}
+async function relaySetup(room){
+  if(!newPeerConnection()) return null;
+  rtc.oniceconnectionstatechange=()=>{
+    if(rtc&&rtc.iceConnectionState==='failed') netFail(iceFailMsg());
+  };
+  return room;
+}
+$('netRelayHost').onclick=async ()=>{
+  netRole='host'; netViaRelay=true;
+  const room=($('netRoom').value.trim()||genRoom()).toUpperCase().slice(0,8);
+  $('netRoom').value=room;
+  setNetView('host');
+  $('netOfferOut').value=''; $('netHostStep2').style.display='none'; $('netGathering').style.display='';
+  if(await relaySetup(room)===null) return;
+  wireDC(rtc.createDataChannel('game',{ordered:true}));
+  newNetGame(RED);                       // 房主固定执红
+  netSetStatus('正在连接中转服务器…');
+  try{
+    await wsConnect();
+    wsSend({t:'join',room,name:config.player.name||''});
+    const offer=await rtc.createOffer();
+    await rtc.setLocalDescription(offer);
+    await iceComplete(rtc);
+    wsSend({t:'sig',payload:encodeConnCode('offer',rtc.localDescription.sdp)});
+    netSetStatus(`房间 ${room}：连接码已发送，等待应答…`);
+  }catch(e){ netFail((e&&e.message)||String(e)); }
+};
+$('netRelayJoin').onclick=async ()=>{
+  const roomIn=$('netRoom').value.trim();
+  if(!roomIn){ alert('请填写房间号'); return; }
+  netRole='guest'; netViaRelay=true;
+  const room=roomIn.toUpperCase().slice(0,8);
+  $('netRoom').value=room;
+  setNetView('guest');
+  $('netOfferIn').value=''; $('netAnswerOut').value=''; $('netGuestStep2').style.display='none';
+  if(await relaySetup(room)===null) return;
+  rtc.ondatachannel=ev=>{ wireDC(ev.channel); newNetGame(BLACK); };  // 加入方固定执黑
+  netSetStatus('正在连接中转服务器…');
+  try{
+    await wsConnect();
+    wsSend({t:'join',room,name:config.player.name||''});
+    netSetStatus(`已进入房间 ${room}，等待房主连接码…`);
+  }catch(e){ netFail((e&&e.message)||String(e)); }
+};
+
+/* ---- 服务器中转（tools/serve.js /ws 数据中继，非 P2P，PROTOCOL.md §7.4） ----
+ * 对局数据整条走 WebSocket 中继，不建 RTCPeerConnection；NetGame 协议不变。
+ * relayHost 留空 = 当前页面同源 /ws（serve.js 零配置）；填写则指向自定义中继。
+ * 注意：此模式服务器可见全部着法（relay.js 模式看不到），保密性依赖传输加密与否。 */
+function srvWsUrl(){
+  const n=config.net, host=String(n.relayHost||'').trim();
+  let path=String(n.relayPath||'/');
+  if(path==='/') path='/ws';                       // 服务器模式缺省端点（与信令中转的 '/' 语义不同）
+  if(path[0]!=='/') path='/'+path;
+  if(!host){
+    /* 同源缺省：仅 http/https 页面可用（file:// 无服务器可连） */
+    if(typeof location==='undefined'||!location) return null;
+    if(location.protocol!=='http:'&&location.protocol!=='https:') return null;
+    return (location.protocol==='https:'?'wss://':'ws://')+location.host+path;
+  }
+  return `${n.relayTLS?'wss':'ws'}://${host}:${n.relayPort}${path}`;
+}
+function srvTransport(){
+  return {
+    send(obj){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(obj)); },
+    close(){ netWsClosing=true; try{ if(ws) ws.close(); }catch(e){} },
+  };
+}
+async function srvConnectRoom(isHost){
+  if(netActive()){ alert('已在联机中，请先离开当前对局'); return; }
+  const url=srvWsUrl();
+  if(!url){ alert('无法确定中继地址：请运行 node tools/serve.js 后通过 http 访问本页面，或在 ⚙ 设置填写中继服务器地址。'); return; }
+  const room=($('netSrvRoom').value.trim()||genRoom()).toUpperCase().slice(0,8);
+  $('netSrvRoom').value=room;
+  netRole=isHost?'host':'guest'; netViaRelay=true; netDataViaServer=true; netSrvJoined=false;
+  /* 先建 NetGame 再连接：双方 NetGame 都在 peer-joined 之前就绪，hello 只在 opened() 后流动 */
+  net=new NetGame(engine,srvTransport(),{ name:config.player.name||'', wantSide:isHost?'r':'b' });  // 创建者执红、加入者执黑
+  net.onEvent=netEvent;
+  netSetStatus('正在连接中继服务器 '+url+' …');
+  try{
+    await wsConnect(url,srvMessage);
+    ws.send(JSON.stringify({t:'join',room,name:config.player.name||''}));
+    netSetStatus(isHost?`房间 ${room}：等待对方加入（把房间号发给对方）…`:`已进入房间 ${room}，等待对方…`);
+  }catch(e){ netFail((e&&e.message)||String(e)); }
+}
+function srvMessage(m){
+  if(m.t==='joined'){ netSrvJoined=true; netSetStatus('已进入房间 '+(m.room||'')+'，等待对方加入…'); }
+  else if(m.t==='peer-joined'){ netSrvJoined=true; if(net) net.opened(); }
+  else if(m.t==='peer-left'){ if(net) net.peerLeft(); }   // netEvent 会置状态
+  else if(m.t==='srv-error'){
+    netFail(m.reason==='room-full'?'房间已满（最多 2 人）'
+           :m.reason==='bad-room'?'房间号无效（1-8 位字母/数字）'
+           :'中继服务器错误：'+(m.reason||'未知'));
+  }
+  else if(net) net.feed(m);   // 其余：NetGame 协议消息，原样喂入（含协议自身的 error）
+}
+$('netSrvHost').onclick=()=>{ srvConnectRoom(true); };
+$('netSrvJoin').onclick=()=>{ srvConnectRoom(false); };
+
+/* ---- 面板接线 ---- */
+$('btnNet').onclick=()=>{ renderNetPanel(); $('netOverlay').classList.add('show'); };
+$('netClose').onclick=()=>$('netOverlay').classList.remove('show');
+$('netOverlay').onclick=function(e){ if(e.target===this) this.classList.remove('show'); };
+$('netLeave').onclick=()=>{ netTeardown(); restart(); };
+$('netDraw').onclick=()=>{ if(net&&net.offerDraw()) netSetStatus('已发出和棋请求，等待对方…'); };
+$('netResign').onclick=()=>{ if(confirm('确定认输？此操作不可撤销')){ if(net) net.resignGame(); } };
+function fallbackCopy(el){ try{ el.select(); if(typeof document.execCommand==='function') document.execCommand('copy'); }catch(e){} }
+function copyNetCode(taId){
+  const el=$(taId);
+  if(!el.value) return;
+  const done=()=>netSetStatus('连接码已复制到剪贴板');
+  if(typeof navigator!=='undefined'&&navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(el.value).then(done,()=>{ fallbackCopy(el); done(); });
+  }else{ fallbackCopy(el); done(); }
+}
+$('netCopyOffer').onclick=()=>copyNetCode('netOfferOut');
+$('netCopyAnswer').onclick=()=>copyNetCode('netAnswerOut');
+
 /* ============ 启动与响应式 ============ */
 wrap.style.width=W+'px'; wrap.style.height=H+'px';
 drawBoard();
@@ -1215,7 +1249,7 @@ applySoundConfig();
 if(!restoreGame()) restart();     // 有存档则恢复对局，否则开新局
 /* 对局进行中刷新/关闭页面时提示，防止误丢棋局 */
 window.addEventListener('beforeunload', e=>{
-  if(engine.moves.length && !engine.gameOver && !replayActive){
+  if(((engine.moves.length && !engine.gameOver) || netBusy()) && !replayActive){
     e.preventDefault(); e.returnValue='';
   }
 });

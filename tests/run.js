@@ -17,8 +17,10 @@ const casesPath = path.join(__dirname, 'cases.js');
 
 const html = fs.readFileSync(htmlPath, 'utf8');
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
-if (!m) { console.error('未找到 <script>:', htmlPath); process.exit(1); }
+if (!m) { console.error('未找到内嵌 <script>:', htmlPath); process.exit(1); }
 const gameJs = m[1];
+const engineJs = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
+const netJs = fs.readFileSync(path.join(__dirname, '..', 'net.js'), 'utf8');
 const cases = fs.readFileSync(casesPath, 'utf8');
 
 /* ---------------- 最小 DOM 桩 ---------------- */
@@ -58,6 +60,9 @@ const sandbox = {
     documentElement: { clientWidth: 1200 },   // 默认宽屏；用例中可改写以测试响应式
   },
   window: { addEventListener() {} },          // 无 AudioContext：音效路径安全降级
+  /* http 页面桩：服务器中转（非 P2P）同源 /ws 地址推导依赖 location；
+     onFileProtocol() 对 http: 与缺省（file:）均判 false，不影响旧用例 */
+  location: { protocol: 'http:', host: '127.0.0.1:8000' },
   localStorage: {
     getItem(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
     setItem(k, v) { store[k] = String(v); },
@@ -85,7 +90,7 @@ vm.createContext(sandbox);
 /* 游戏脚本与用例拼接到同一编译单元：用例与游戏代码共享词法作用域，
    可直接访问 board/turn/doMove 等 let/const 绑定 */
 try {
-  vm.runInContext(gameJs + '\n;' + cases, sandbox, { filename: 'xiangqi.js' });
+  vm.runInContext(engineJs + '\n;' + netJs + '\n;' + gameJs + '\n;' + cases, sandbox, { filename: 'xiangqi.js' });
 } catch (e) {
   if (e && e.message === '存在失败用例') {
     process.exitCode = 1;
@@ -93,4 +98,12 @@ try {
     console.log('RUNTIME ERROR:', (e && e.stack) || e);
     process.exitCode = 1;
   }
+}
+
+/* ---- engine.js / net.js 单元测试（Node 直接 require 的独立文件） ---- */
+const { spawnSync } = require('child_process');
+for (const t of ['engine.test.js', 'net.test.js', 'ws-relay.test.js']) {
+  console.log(`\n===== tests/${t} =====`);
+  const r = spawnSync(process.execPath, [path.join(__dirname, t)], { stdio: 'inherit' });
+  if (r.status !== 0) process.exitCode = 1;
 }

@@ -5,7 +5,7 @@
 
 ## 1. 设计目标
 
-1. **单文件、零依赖**：一个 HTML 包含全部样式与逻辑，双击即玩，便于分发与存档。
+1. **零依赖、少文件**：`xiangqi.html`（样式+UI）+ `engine.js`（规则引擎）+ `net.js`（联机协议），无 npm 依赖、无构建步骤；浏览器直接打开或 `node tools/serve.js` 起服务均可玩。
 2. **规则正确性优先**：规则引擎为不依赖 DOM 的纯函数，可独立验证（初始局面红方 44 个合法着法为基准）。
 3. **标准协议**：局面用 FEN、着法用规范坐标串、结果为 PGN 惯例码；中文记谱仅作显示。为联机（P2P）打底。
 4. **状态可恢复**：每步自动存档；悔棋/判和/回放共用同一份着法数据，天然一致。
@@ -13,35 +13,41 @@
 
 ## 2. 总体架构
 
-单文件三层结构：
+三个 JS 单元 + 一个 HTML 骨架，`<script src>` 顺序加载（UMD：浏览器全局 / Node `require` 双导出）：
 
 ```
+engine.js   规则引擎与标准协议（零 DOM）：常量、FEN/坐标串编解码、连接码 base64url、
+            中文记谱、走法生成、class Engine、replayFrom/validRecord
+net.js      联机协议层（零 DOM）：class NetGame——握手/阵营裁决/着法同步(seq+resync)/
+            fenKey 核对/认输/和棋/心跳（PROTOCOL.md §7.3 消息状态机）
 xiangqi.html
-├── <style>   视觉层：木纹棋盘、棋子、走子标记、结算弹窗、回放条、设置面板
-├── <body>    骨架：状态栏 / 工具条 / 回放条 / 棋盘容器(boardHolder>boardWrap) / 记谱面板 / 设置弹窗
-└── <script>  逻辑层（"use strict"），模块依次为：
-     1. 基本配置     ROWS/COLS/CELL/MG、RED/BLACK、棋子字表 CN_RED/CN_BLK
-     2. 协议常量     RECORD_FORMAT / CONFIG_FORMAT / INIT_FEN / SAVE_KEY(_V1) / CONFIG_KEY
-     3. 协议编解码   fenPosition/boardToFen/parseFen/fenKey、moveToStr/moveFromStr、
-                    b64urlEncode/Decode + encodeConnCode/decodeConnCode（联机连接码，Phase 2 用）
-     4. UI 状态      sel/legalTargets/moving/soundOn、回放状态（对局状态归 Engine）
-     5. 音效引擎     Web Audio 合成（tone / gong）
-     6. 棋盘绘制     drawBoard()：SVG 线、九宫斜线、炮兵位标记、楚河汉界
-     7. 规则引擎     pseudoMoves → attacked/inCheck → legalMoves → hasAnyLegalMove
-     8. 中文记谱     moveToNotation()
-     9. 对局引擎     class Engine（纯逻辑状态机）+ boardAfterMoves/replayFrom/validRecord
-    10. 渲染层       pieceEls + render() / rebuildPieces() / renderRecord()
-    11. 交互         onCell() / doMove() / endLabel()
-    12. 持久化       saveGame() / restoreGame()（存档即对局记录）
-    13. 配置         DEFAULT_CONFIG/validConfig/loadConfig/saveConfig + 设置面板接线
-    14. 控制         restart() / 悔棋 / 音效开关
-    15. 棋谱导出     downloadFile() + 导出处理器（记谱 + FEN/MOVES/RESULT 数据块）
-    16. 加载与回放   parseGameRecord() / applyReplayPos() / replayStep()
-    17. 启动与响应式 fitBoard()
+├── <style>   视觉层：木纹棋盘、棋子、走子标记、结算弹窗、回放条、设置面板、联机面板
+├── <body>    骨架：状态栏 / 工具条（含 🌐 联机）/ 回放条 / 棋盘容器 / 记谱面板 /
+│             设置弹窗(#cfgOverlay) / 联机弹窗(#netOverlay)
+└── <script>  UI 层（"use strict"），从 XQ/XQNet 解构引擎后，模块依次为：
+     1. 页面常量     CELL/MG/W/H、棋子显示字表 CN_RED/CN_BLK、SAVE_KEY(_V1)/CONFIG_KEY
+     2. UI 状态      sel/legalTargets/moving/soundOn、回放状态（对局状态归 Engine）
+     3. 音效引擎     Web Audio 合成（tone / gong）
+     4. 棋盘绘制     drawBoard()：SVG 线、九宫斜线、炮兵位标记、楚河汉界
+     5. 渲染层       pieceEls + render() / rebuildPieces() / renderRecord()
+     6. 交互         onCell() / doMove()（本地或经 NetGame）/ moveVisuals() / endLabel()
+     7. 持久化       saveGame() / restoreGame()（存档即对局记录；联机遇局不写档）
+     8. 配置         DEFAULT_CONFIG/validConfig/loadConfig/saveConfig + 设置面板接线
+     9. 控制         restart() / 悔棋 / 音效开关（联机中均有守卫）
+     10. 棋谱导出    downloadFile() + 导出处理器（记谱 + FEN/MOVES/RESULT 数据块）
+     11. 加载与回放  parseGameRecord() / applyReplayPos() / replayStep()
+     12. 联机        RTCPeerConnection/DataChannel 接线 + 手动/中转信令 UI +
+                     服务器中转（serve.js /ws 数据中继，非 P2P）+
+                     NetGame 事件 → 动画/弹窗/状态栏（netEvent，moveVisuals 与本地共用）
+     13. 启动与响应式 fitBoard()
 ```
 
-数据流：**UI 事件 → Engine 改状态 → render()/renderRecord() → saveGame()**。
-规则引擎、记谱、协议编解码、Engine 均不读 DOM；UI 只读 Engine 状态、调 Engine 命令。
+数据流（本地）：**UI 事件 → Engine 改状态 → render()/renderRecord() → saveGame()**。
+数据流（联机）：**本地 doMove → NetGame.sendMove（引擎校验+应用+广播）→ 对端
+NetGame.feed → 引擎应用 → 'remote-move' 事件 → moveVisuals() 动画/音效/弹窗**。
+传输层可插拔：手动/中转信令下是 DataChannel；服务器中转模式（PROTOCOL.md §7.2 方案 C）
+下是 `tools/serve.js` `/ws` 的 WebSocket 房间中继——NetGame 协议状态机两种模式零差别。
+规则引擎、记谱、协议编解码、Engine、NetGame 均不读 DOM；UI 只读状态、调命令。
 
 ## 3. 数据模型
 
@@ -188,7 +194,7 @@ Web Audio 实时合成，不加载资源：
 
 ## 15. 测试
 
-`tests/run.js`（运行器）+ `tests/cases.js`（用例），`node tests/run.js` 执行，退出码可接 CI。
+`tests/run.js`（运行器）+ `tests/cases.js`（页面用例）+ `tests/engine.test.js` / `tests/net.test.js`（引擎与协议单元测试，Node 直接 require，由 run.js 以子进程一并执行），退出码可接 CI。
 
 技术要点：游戏脚本与用例**拼接到同一 vm 编译单元**，用例与游戏代码共享词法作用域，可直接访问 `let/const` 顶层绑定（`engine`、`doMove`、`fenKey`、`config` 等）；DOM 用最小桩（元素/classList/localStorage 内存后端、FileReader 同步回调、Blob/alert 记录通道），`__store/__alerts/__blobs` 作为断言通道。
 
@@ -210,16 +216,27 @@ Web Audio 实时合成，不加载资源：
 | 14 配置 | 默认值、非法回落、持久化往返、保存按钮、音效应用 |
 | 15 连接码 | XQ1 编解码往返（含 UTF-8）、原始 SDP 识别、非法输入拒绝 |
 | 16 回归 | 初始局面 44 合法着法、绝杀/困毙/白脸将判定、DOM 元素复用、坐标更新 |
+| 17 联机守卫 | netActive/netBusy 判定、联机中悔棋/重开/加载拦截、走子经 NetGame、不写存档、状态栏标识、结束后清理 |
+| 18 服务器中转 | validConfig 接受 mode=server、srvWsUrl 同源/自定义/file:// 推导、netSrvBox 显隐、wantSide 接线（创建者 r/加入者 b） |
+| 19 执黑翻转 | 本地常规朝向、执黑显示位旋转 180°（棋子移到镜像格）、执红/离开联机恢复常规朝向 |
 
-当前规模：**130 条断言，16 个分组**。
+页面用例规模：**164 条断言，19 个分组**。另有单元测试：`engine.test.js` 35 条
+（UMD 导出、44 着基准、FEN/坐标串/连接码、Engine 行为、validRecord 防篡改、
+认输/协议和记录、replayFrom）；`net.test.js` 33 条（握手时序容错、阵营裁决、
+着法同步与 seq 缺口、resync/fen-check、绝杀 end 广播、认输/和棋、心跳与断开）；
+`ws-relay.test.js` 13 条（真起 serve.js + 原生 WebSocket：房间配对、原样转发含
+中文/协议 error 保真、房间隔离、room-full/bad-room、peer-left、断开后存活）。
+`tools/serve.js` 服务器中转模式另经 headless Firefox E2E 验证（双 tab 建房→加入→
+开局→互走一着→求和终局全链路）。
 
 ## 16. 取舍与已知限制
 
 1. 重复判和采用三次重复惯例；长将/长捉等亚洲规则条款未实现。
 2. 同列 ≥4 枚同类子记谱无官方唯一约定，采用前/中/后/后。
-3. 定位是同设备人人对战：无 AI、无联网；联机为 P2P 预案（PROTOCOL.md §7），尚未实现。
+3. 同设备人人对战之外，Phase 2 已实现 P2P 联机（WebRTC DataChannel，PROTOCOL.md §7）：无游戏服务器、无权威裁决、无防外挂、无可信计时（§7.1 信任模型）；`chat` 消息与 trickle ICE 留作后续优化。服务器中转模式（§7.2 方案 C）是中继而非权威——服务器可见着法、无保密性，完整性仍靠协议自校验。
 4. 旧格式（v1 存档、旧坐标棋谱）彻底淘汰，不做兼容与迁移——换取代码简单。
 5. `beforeunload` 提示是刻意的防丢棋保护。
 6. 滑动动画只用于 `doMove`；悔棋/回放/读档为全量重建（无动画），换取实现简单。
 7. 规则引擎为"暴力扫描 + 副本模拟"，人人在玩速度下绰绰有余；未做搜索优化（无 AI 故不需要）。
-8. 回放借 `engine.setPosition` + 直接覆写派生字段承载显示状态（非 Engine 正式 API），Phase 2 联机化时再收敛。
+8. 回放借 `engine.setPosition` + 直接覆写派生字段承载显示状态（非 Engine 正式 API），联机化时再收敛。
+9. 联机对局不写本地存档；认输/协议和棋谱依赖记录 `meta.endedBy` 通过校验（导出/导入已兼容）。断线重连（ICE restart + resync）协议消息已就绪、UI 未做。

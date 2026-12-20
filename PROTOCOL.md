@@ -154,10 +154,17 @@ class Engine {
   两版行为可用同一组用例交叉验证（初始局面 44 合法着法等回归基准共用）。
 - 音效、动画仍留在 UI 层，由事件驱动。
 
-## 7. 联机协议（Phase 2 预案，P2P 结构）
+## 7. 联机协议（Phase 2，已实现：P2P 结构 + 可选服务器中转）
 
-**无游戏服务器**。两个浏览器经 WebRTC DataChannel（DTLS 加密、有序可靠可选）直连，
+> 实现落点：协议状态机 `net.js`（`NetGame`，Node 可测）；传输与 UI 接线在
+> `xiangqi.html`"联机"段；信令中转器 `tools/relay.js`；数据中继 `tools/serve.js` 的
+> `/ws` 端点（WebSocket 服务端共用库 `tools/wslib.js`）；测试 `tests/net.test.js`、
+> `tests/ws-relay.test.js`。与本文的差异见各节"实现注"。
+
+**默认无游戏服务器**。两个浏览器经 WebRTC DataChannel（DTLS 加密、有序可靠可选）直连，
 对局数据完全 P2P；不存在裁判方，完整性靠**确定性重放 + 哈希核对**保证。
+另提供可选的**服务器中转模式**（§7.2 方案 C）：对局数据经 `tools/serve.js` 的
+WebSocket 中继转发，不走 WebRTC——协议状态机（§7.3）在两种模式下完全相同。
 
 ### 7.1 信任模型（诚实声明）
 
@@ -166,6 +173,10 @@ class Engine {
 - **不能保证（P2P 固有）**：无权威裁决（断线先后、争议判罚）；无法防外挂引擎辅助
   （离线软件分析）；无可信时间源，计时只能各端本地执行。
   若将来需要这些能力，可平滑演进为服务器权威模式（§7 消息格式不变，仅把校验点上移）。
+- **服务器中转模式（方案 C）的差异**：中继进程可见**全部着法**（方案 B 的信令中转
+  看不到），因此该模式只有传输中继、没有保密性；完整性不受影响——双方仍各自校验
+  每条着法并核对 `fenKey`，被篡改/注入的消息会触发 desync 断开。对保密性有要求时
+  用方案 A/B（对局数据走 WebRTC 加密直连）。
 
 ### 7.2 连接建立（信令）
 
@@ -198,6 +209,9 @@ XQ1:<base64url(JSON{v:1, t:"offer"|"answer", sdp:"…"})>
 5. 粘贴应答连接码 → `setRemoteDescription` → `ondatachannel` / `onopen` → 进入 §7.3 协商。
 
 错误处理：解析失败提示"连接码无效"；ICE failed 或 60s 超时 → 提示重试或改用中转模式。
+ICE failed 文案区分场景（`iceFailMsg()`）：`file://` 打开时提示改用 `tools/serve.js`
+http 访问（实测真实浏览器环境 file:// 同机双开可能 ICE 失败，headless 下则正常）；
+跨 NAT 场景提示配置 STUN/TURN。
 Phase 2 统一**不做 trickle**（收集完 ICE 才生成连接码），省去附加的候选转发通道；
 trickle 留作后续优化。
 
@@ -216,8 +230,30 @@ trickle 留作后续优化。
 对局数据仍走 WebRTC 加密直通道，中转只看得到 SDP 元数据，**看不到着法**。
 它不是游戏 C/S——无对局状态、无裁决、无存储。
 
+**方案 C · 服务器中转（mode=server，非 P2P，可选）**
+
+对局数据整条经服务器 WebSocket 转发，不建 WebRTC 连接——绕开 ICE/STUN/TURN，
+跨 NAT 也能连通；适合"从同一台 server 上开两个 tab/设备访问"或 P2P 恒失败的
+网络环境。中继端点内置在静态服务器 `tools/serve.js` 的 **`/ws`**（与页面同端口，
+`node tools/serve.js` 一并拉起），实现为按房间配对的哑转发：
+
+- 客户端连入后发 `{t:"join", room:"ABC123", name}`（房间号 1–8 位大写字母数字）；
+  一房两人，先到的等待，第三人进房 → `{t:"srv-error", reason:"room-full"}`；
+  非法房间号 → `srv-error {reason:"bad-room"}`；
+- 首人加入回 `{t:"joined", room}`；第二人加入时**双方**都收到 `{t:"peer-joined"}`
+  （各自随后经 `NetGame.opened()` 发起 §7.3 握手）；
+- 之后除 `join` 外的消息**原样转发**给对端（不解析、不改写；含协议自身的
+  `{t:"error"}`——故 hub 自发错误用 `srv-error` 类型避免混淆）；房内无对端时丢弃；
+- 任一方断开 → 对端收 `{t:"peer-left"}` 并拆房间；房间表只在内存。
+
+页面经 http/https 访问时缺省连**同源** `ws(s)://<页面源>/ws`（`relayHost` 留空即可，
+零配置）；`relayHost` 填写时指向自定义中继（`relayPath` 缺省 `/ws`）。
+`file://` 打开且未填 `relayHost` 时无处可连，UI 提示先运行 `tools/serve.js`。
+信任模型差异见 §7.1（服务器可见着法，无保密性；完整性仍由协议兜底）。
+
 **NAT 穿透**：局域网/同 NAT 一般可直连；跨 NAT 需 STUN（`net.stunUrls`，每行一条
-`stun:host:port`）或自托管 TURN（`net.turnUrl` / `turnUser` / `turnPass`）兜底。
+`stun:host:port`）或自托管 TURN（`net.turnUrl` / `turnUser` / `turnPass`）兜底；
+仍失败可改用方案 C（服务器中转，不依赖 P2P）。
 
 ### 7.3 对局协商与消息
 
@@ -234,6 +270,23 @@ DataChannel 上传 JSON，信封 `{ "t": "<类型>", … }`，双方各跑一份
 | `end {result}` | 终局广播；result 由各自引擎独立判定（绝杀/困毙/重复/认输/协议和），两端结论应一致，可交叉核对 |
 | `chat {text}` | 可选聊天 |
 | `ping` / `pong` | 心跳与 RTT |
+
+**实现注（Phase 2）**：
+- `chat` 未实现（表格保留为扩展位）；`hello.wantSide` 支持 `r`/`b`/缺省，
+  双方意愿互补按意愿、相同或均缺省按 nonce 小者执红（双方独立计算、结论互补）。
+  UI 接线已固定阵营规则：**创建对局/房间一方 wantSide='r'（执红先行），
+  加入方 wantSide='b'（执黑）**——意愿互补 → 阵营确定，不再依赖 nonce 随机
+  （三种模式一致；nonce 裁决仅作 wantSide 缺省时的兜底）。
+- `move.seq` = 该步在着法表中的下标（0 起）；收到 `seq` 大于期望 → 回 `resync`，
+  对端以 `sync {startFen, moves, count}` 应答，接收方 `replayFrom` 全量重建。
+- `fen-check` 在开局、每 5 步与终局发送；不一致 → `desync` 告警并断开。
+- 阵营与视角（纯 UI，不涉协议）：创建对局/房间方 `wantSide='r'`、加入方 `'b'`；
+  执黑一方**棋盘旋转 180° 显示**（`px()` 单点映射翻转，SVG 盘面 180° 对称无需重绘），
+  坐标串/记谱/FEN/标记数据不变。
+- 认输/协议和的终局不经过 `move`：`resign`/`draw-accept` 各自落地为引擎终态
+  （`endKind` = `resign` / `agreement`），`end` 消息仅作交叉核对，两端结论不一致即 desync。
+- 对局记录扩展：认输/协议和的结果码推演不到终局，记录 `meta.endedBy`
+  取值 `resign`/`agreement`，`validRecord` 依据它放行（棋谱导出/导入已兼容）。
 
 ### 7.4 流程要点
 
@@ -269,7 +322,9 @@ DataChannel 上传 JSON，信封 `{ "t": "<类型>", … }`，双方各跑一份
 
 - `validConfig()` 校验：`format` 匹配、`mode` 枚举、端口为 1–65535 整数、ws 地址可拼装；
   任一不过整体回落默认值（与存档同策略，配置损坏不阻塞游戏）。
-- `mode` 枚举当前 `manual | relay`，预留扩展位（如将来服务器权威模式复用同一地址配置槽）。
+- `mode` 枚举 `manual | relay | server`。`server`（服务器中转，§7.2 方案 C）复用同一
+  地址配置槽：`relayHost` 留空 = 当前页面同源 `/ws`（serve.js 零配置，此时
+  `relayPath` 缺省 `/` 解释为 `/ws`）；填写则拼 `ws(s)://host:port/path` 指向自定义中继。
 - 配置在"创建/加入对局"时读取一次，对局中不热加载。
 
 设置面板（工具条新增"⚙ 设置"入口，弹窗）：
@@ -277,9 +332,9 @@ DataChannel 上传 JSON，信封 `{ "t": "<类型>", … }`，双方各跑一份
 | 分组 | 字段 | 说明 |
 |---|---|---|
 | 棋手 | 昵称 `player.name` | 显示于握手 `hello` 与记谱 |
-| 连接 | 模式单选：手动信令 / 中转信令 | Phase 1 置灰显示"联机开发中" |
-| 连接 | 远端地址：host 输入框 + 端口数字框 + 路径 + wss 开关 | 仅 `mode=relay` 可编辑；拼 `ws(s)://host:port/path` |
-| 连接 | 房间号输入（中转模式加入用） | 房主创建时随机生成 6 位码展示 |
+| 连接 | 模式单选：手动信令 / 中转信令 / 服务器中转（非 P2P） | 均已实现（§7.2） |
+| 连接 | 远端地址：host 输入框 + 端口数字框 + 路径 + wss 开关 | `mode=relay/server` 可编辑；relay 拼 `ws(s)://host:port/path`；server 留空 = 同源 `/ws` |
+| 连接 | 房间号输入（中转模式加入用） | 实现注：房间号输入在 🌐 联机面板内（会话态，不入配置存储）；房主创建时随机生成 6 位码展示 |
 | 高级（折叠） | STUN 列表（每行一条）、TURN url/user/pass | 跨 NAT 时填写 |
 | 声音 | 音效开关 `sound` | 与现有工具条 🔊 按钮同步 |
 
@@ -306,7 +361,8 @@ Phase 2 再补：P2P 消息编解码、乱序/非法着法拒绝、resync 重建
 | 阶段 | 内容 | 交付 |
 |---|---|---|
 | Phase 1（本次升级） | FEN/坐标串引擎、v2 存档（弃 v1）、棋谱仅新格式、Engine 事件接口、配置系统（存储 + 面板骨架：昵称/音效；net 区隐藏）、测试 | 单文件 `xiangqi.html`，玩法不变 |
-| Phase 2（联机） | 抽 `engine.js`、WebRTC DataChannel、手动信令 UI（§7.2 A）、中转信令 + 远端地址配置（§7.2 B / §7.5）、§7.3 协议实现、联机 UI | P2P 对弈 |
+| Phase 2（联机）✅ 已完成 | 抽 `engine.js`（HTML 去重副本，`<script src>` 引用）、WebRTC DataChannel、手动信令 UI（§7.2 A）、中转信令 `tools/relay.js` + 远端地址配置（§7.2 B / §7.5）、§7.3 协议实现（`net.js`）、联机 UI、`tests/engine.test.js` / `tests/net.test.js` | P2P 对弈 |
+| Phase 2.5（服务器中转）✅ 已完成 | `tools/serve.js` 内置 `/ws` 数据中继（`tools/wslib.js` 共用 RFC6455 库）、服务器中转模式 UI 与 `srvWsUrl` 地址推导（§7.2 C）、`tests/ws-relay.test.js` 集成测试 | 非 P2P 兜底通道 |
 | Phase 3（可选） | TURN 接入、trickle 优化、接入引擎对弈（UCI/XQF 适配层）、计时、亚洲规则（长将/长捉判负）、演进服务器权威模式 | 增强 |
 
 ## 10. 待确认决策

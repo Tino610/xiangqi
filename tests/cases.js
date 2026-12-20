@@ -261,7 +261,7 @@ ok(config.sound === true && typeof config.player.name === 'string', '默认配�
 ok(validConfig({ format: 'other' }) === false, '拒绝: format 不符');
 const cfgBadPort = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); cfgBadPort.net.relayPort = 99999;
 ok(validConfig(cfgBadPort) === false, '拒绝: 端口越界');
-const cfgBadMode = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); cfgBadMode.net.mode = 'server';
+const cfgBadMode = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); cfgBadMode.net.mode = 'magic';
 ok(validConfig(cfgBadMode) === false, '拒绝: 未知 mode');
 const cfgBadSound = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); cfgBadSound.sound = 'yes';
 ok(validConfig(cfgBadSound) === false, '拒绝: sound 非布尔');
@@ -315,6 +315,124 @@ doMove(7, 7, 7, 4);
 ok(pieceEls[7][4] === el0 && pieceEls[7][7] === null, '棋子 DOM 元素复用(滑动动画生效)');
 ok(el0.style.left === '254px', '元素坐标更新为目标格');
 restart();
+
+console.log('== 17. 联机 UI 守卫（Phase 2） ==');
+ok(netActive() === false && netBusy() === false, '初始无会话: netActive/netBusy 均 false');
+// 注入伪 NetGame（与页面代码同词法作用域，可直接替换绑定）
+const sentMv = [];
+net = { state: 'playing', mySide: 'r', sendMove(mv) { sentMv.push(mv); return { ok: true, text: '炮二平五', check: false, captured: null }; } };
+ok(netActive() === true && netBusy() === true, '对局中: netActive/netBusy true');
+{
+  __alerts.length = 0;
+  const n0 = engine.moves.length;
+  document.getElementById('btnUndo').onclick();
+  ok(__alerts.length === 1 && engine.moves.length === n0, '联机中悔棋被拦截并提示');
+  const fenBefore = engine.fen();
+  restart();
+  ok(__alerts.length === 2 && engine.fen() === fenBefore, '联机中重开被拦截');
+  __alerts.length = 0;
+  document.getElementById('btnLoad').onclick();
+  ok(__alerts.length === 1, '联机中加载棋谱被拦截');
+}
+{
+  doMove(7, 7, 7, 4);                            // 联机路径: 经 net.sendMove 广播
+  ok(sentMv.length === 1 && sentMv[0] === 'h7e7', '本地走子改经 NetGame.sendMove');
+  ok(!__store[SAVE_KEY], '联机对局不写本地存档');
+}
+{
+  // 远着渲染链路：引擎已应用（NetGame.feed 职责）→ netEvent 驱动 moveVisuals
+  net = null; restart();                            // 干净本地局面（解除上一块伪会话）
+  engine.applyMove('h7e7');                         // 红先黑后：先走红着（不动 DOM，仅造局面）
+  rebuildPieces();
+  const elB2 = pieceEls[2][1];                      // 黑炮（重建后取新元素引用）
+  engine.applyMove('b2e2');
+  netEvent('remote-move', { mv: 'b2e2', result: { ok: true, check: false, captured: null } });
+  ok(pieceEls[2][4] === elB2 && pieceEls[2][1] === null, '远着经 netEvent 复用棋子元素滑动');
+  ok(engine.moves.length === 2, '远着记谱已渲染');
+  // 终局弹窗
+  engine.resign('b');
+  netEvent('end', { result: '1-0', endKind: 'resign', winner: 'r' });
+  ok(document.getElementById('overlay')._cls.has('show'), 'end 事件弹出结算');
+  ok(document.getElementById('ovTitle').textContent.includes('红方胜'), '认输结算文案');
+  net = null;
+  document.getElementById('overlay').classList.remove('show');
+  restart();
+}
+{
+  net = { state: 'playing', mySide: 'r' };
+  render();
+  ok(document.getElementById('status').innerHTML.includes('联机中'), '状态栏显示联机信息');
+  net.state = 'ended';
+  ok(netActive() === true && netBusy() === false, '已结束: 可重开但会话仍在');
+  restart();                                      // ended → 清理会话并开新局
+  ok(net === null && engine.moves.length === 0 && !engine.gameOver, '结束后重开清理会话并复位');
+  ok(document.getElementById('status').innerHTML.includes('红方走棋'), '清理后状态栏恢复正常');
+}
+
+console.log('== 18. 服务器中转（非 P2P） ==');
+{
+  const cfgSrv = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); cfgSrv.net.mode = 'server';
+  ok(validConfig(cfgSrv) === true, "validConfig 接受 mode 'server'");
+  const savedMode = config.net.mode;
+  config.net.mode = 'server';
+  /* srvWsUrl：同源缺省 → ws://<页面源>/ws */
+  ok(srvWsUrl() === 'ws://127.0.0.1:8000/ws', 'srvWsUrl: 同源缺省 /ws');
+  config.net.relayHost = '1.2.3.4'; config.net.relayPort = 1234; config.net.relayTLS = true;
+  config.net.relayPath = '';
+  ok(srvWsUrl() === 'wss://1.2.3.4:1234/ws', 'srvWsUrl: 自定义地址 + wss + 缺省端点');
+  config.net.relayPath = 'myws';
+  ok(srvWsUrl() === 'wss://1.2.3.4:1234/myws', 'srvWsUrl: 相对路径自动补 /');
+  config.net.relayHost = ''; config.net.relayPath = '/';
+  const protoSaved = location.protocol;
+  location.protocol = 'file:';
+  ok(srvWsUrl() === null, 'srvWsUrl: file:// 无同源服务器 → null');
+  location.protocol = protoSaved;
+  /* 面板显隐：server 模式显示 netSrvBox；加入房间后隐藏 */
+  renderNetPanel();
+  ok(document.getElementById('netSrvBox').style.display === '', 'server 模式: 显示 netSrvBox');
+  ok(document.getElementById('netManualBox').style.display === 'none', 'server 模式: 隐藏手动信令区');
+  ok(document.getElementById('netRelayBox').style.display === 'none', 'server 模式: 隐藏中转信令区');
+  netSrvJoined = true;
+  renderNetPanel();
+  ok(document.getElementById('netSrvBox').style.display === 'none', '已加入房间: 隐藏 netSrvBox');
+  netSrvJoined = false;
+  config.net.mode = savedMode;
+  renderNetPanel();
+  ok(document.getElementById('netSrvBox').style.display === 'none', 'manual 模式: 隐藏 netSrvBox');
+  /* wantSide 接线（创建者执红 / 加入者执黑）：srvConnectRoom 在 await 之前同步建好 NetGame，
+     WebSocket 桩只需存在（onopen 永不触发，异步段不会执行） */
+  const savedWS = globalThis.WebSocket;
+  globalThis.WebSocket = class { constructor(url){ this.url=url; this.readyState=0; } send(){} close(){ this.readyState=3; } };
+  config.net.mode = 'server';
+  srvConnectRoom(true);
+  ok(net && net.wantSide === 'r' && netRole === 'host', '服务器中转: 创建者执红 (wantSide=r)');
+  net = null; ws = null; netRole = null;
+  srvConnectRoom(false);
+  ok(net && net.wantSide === 'b' && netRole === 'guest', '服务器中转: 加入者执黑 (wantSide=b)');
+  net = null; ws = null; netRole = null;
+  config.net.mode = savedMode;
+  globalThis.WebSocket = savedWS;
+}
+
+console.log('== 19. 执黑视角翻转（棋盘旋转180°） ==');
+{
+  rebuildPieces();
+  ok(pieceEls[0][0].style.left === '14px' && pieceEls[0][0].style.top === '14px', '本地: 常规朝向（黑车在左上）');
+  ok(pieceEls[9][8].style.left === '494px' && pieceEls[9][8].style.top === '554px', '本地: 红车在右下');
+  net = { state: 'playing', mySide: 'b' };
+  rebuildPieces();
+  /* px(r,c) 翻转后：(0,0)黑车 → 显示位 (9,8)=(494,554)；(9,8)红车 → (14,14) */
+  ok(pieceEls[0][0].style.left === '494px' && pieceEls[0][0].style.top === '554px', '执黑: 黑车显示到右下');
+  ok(pieceEls[9][8].style.left === '14px' && pieceEls[9][8].style.top === '14px', '执黑: 红车显示到左上');
+  /* 仅显示翻转：点击闭包/记谱数据仍是真实坐标 */
+  ok(pieceEls[0][0]._removed === undefined && pieceEls[0][0].onclick !== null, '执黑: 棋子元素可点击（闭包为真实坐标）');
+  net = { state: 'playing', mySide: 'r' };
+  rebuildPieces();
+  ok(pieceEls[0][0].style.left === '14px' && pieceEls[0][0].style.top === '14px', '执红: 保持常规朝向');
+  net = null;
+  rebuildPieces();
+  ok(pieceEls[0][0].style.left === '14px', '离开联机: 恢复常规朝向');
+}
 
 console.log('\n结果: ' + passes + ' 通过, ' + fails + ' 失败');
 if (fails) throw new Error('存在失败用例');
