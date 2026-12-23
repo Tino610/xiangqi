@@ -32,6 +32,8 @@ console.log('== E2. FEN / 坐标串 ==');
   ok(XQ.parseFen('bad fen') === null, '拒绝: 非法 FEN');
   ok(XQ.moveToStr([7, 7], [7, 4]) === 'h7e7', '坐标串: h7e7');
   ok(XQ.moveFromStr('b2e2') !== null && XQ.moveFromStr('e4') === null, '坐标串解析与拒绝');
+  ok(XQ.parseFen(XQ.INIT_FEN.split(' ').slice(0,2).join(' '))===null &&
+     XQ.parseFen(XQ.INIT_FEN+' extra')===null, '拒绝: FEN 字段数量或附加字段错误');
 }
 
 console.log('== E3. 连接码 ==');
@@ -41,6 +43,9 @@ console.log('== E3. 连接码 ==');
   ok(dec && !dec.raw && dec.t === 'offer' && dec.sdp === 'v=0\r\n测试 SDP', 'XQ1 连接码往返（含中文）');
   ok(XQ.decodeConnCode('v=0 raw').raw === true, '原始 SDP 宽容识别');
   ok(XQ.decodeConnCode('junk') === null, '拒绝: 非连接码');
+  let malformed=null, malformedThrew=false;
+  try{ malformed=XQ.decodeConnCode('XQ1:ppYtI0FZUA'); }catch(e){ malformedThrew=true; }
+  ok(!malformedThrew&&malformed===null, '拒绝: 非法 UTF-8 连接码不抛异常');
 }
 
 console.log('== E4. Engine 行为 ==');
@@ -75,6 +80,8 @@ console.log('== E5. validRecord 防篡改 ==');
   ok(!XQ.validRecord(b4), '拒绝: 多余着法');
   const b5 = JSON.parse(JSON.stringify(good)); b5.result = '1-0';
   ok(!XQ.validRecord(b5), '拒绝: 结果与推演不符');
+  const missingResult=JSON.parse(JSON.stringify(good)); delete missingResult.result;
+  ok(!XQ.validRecord(missingResult), '拒绝: 缺结果码');
 }
 
 console.log('== E6. 认输 / 协议和棋 ==');
@@ -84,6 +91,8 @@ console.log('== E6. 认输 / 协议和棋 ==');
   ok(e.resign('b') && e.result === '1-0' && e.endKind === 'resign', 'resign: 黑认输红胜');
   const rec = e.toRecord();
   ok(rec.meta.endedBy === 'resign' && XQ.validRecord(rec), '认输记录 valid（endedBy 放行）');
+  const badEnded=JSON.parse(JSON.stringify(rec)); badEnded.result='*';
+  ok(!XQ.validRecord(badEnded), '拒绝: endedBy 与 * 结果矛盾');
   const e2 = new XQ.Engine();
   ok(e2.loadRecord(rec) && e2.gameOver && e2.result === '1-0', '认输记录可回读');
   const e3 = new XQ.Engine();

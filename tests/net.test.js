@@ -179,5 +179,41 @@ console.log('== N6. 心跳与断开 ==');
   ok(t.n1.state === 'closed' && st === 'status', 'leave 主动离开');
 }
 
+console.log('== N7. 非法消息校验 ==');
+{
+  const t=mk('r','b');
+  t.n1.feed({t:'move',mv:'h7e7',seq:0});
+  ok(t.n1.state==='connecting'&&t.e1.moves.length===0,'握手前远端着法不应用');
+}
+{
+  const t=mk('r','b');
+  t.n1.feed({t:'hello',v:1,name:'X',wantSide:'bad',nonce:'n'});
+  ok(t.n1.state==='closed'&&t.n1.mySide===null,'非法 wantSide → 断开');
+}
+{
+  const t=mk('r','b'); t.n1.opened(); t.n2.opened();
+  t.n1.feed({t:'end',result:'*',endKind:'resign',winner:'r'});
+  ok(t.n1.state==='closed'&&!t.e1.gameOver,'非法 end 不进入 ended');
+}
+{
+  const t=mk('r','b'); t.n1.opened(); t.n2.opened();
+  t.n1.engine.agreeDraw();
+  t.n1.feed({t:'end',result:'1/2-1/2',endKind:'repetition',winner:'r'});
+  ok(t.n1.state==='closed','终局 metadata 不一致 → desync');
+}
+{
+  const t=mk('r','b'); t.n1.opened(); t.n2.opened();
+  t.n1.feed({t:'sync',startFen:XQ.INIT_FEN,moves:[],count:1});
+  ok(t.n1.state==='closed','sync count 不一致 → 断开');
+}
+
+{
+  const a=mk('r','b'), b=mk('r','b');
+  a.n1.opened(); a.n2.opened(); b.n1.opened(); b.n2.opened();
+  a.n1.feed({t:'move',mv:{from:[7,7],to:[7,4]},seq:0});
+  b.n1.feed({t:'sync',startFen:XQ.INIT_FEN,moves:[{from:[7,7],to:[7,4]}],count:1});
+  ok(a.n1.state==='closed'&&b.n1.state==='closed','非坐标串远端消息 → 断开');
+}
+
 console.log(`\n结果: ${passes} 通过, ${fails} 失败`);
 if (fails) process.exit(1);

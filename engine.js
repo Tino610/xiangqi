@@ -47,7 +47,8 @@ function fenKey(bd,side){ return fenPosition(bd)+' '+sideToFen(side); }
 function parseFen(fen){
   if(typeof fen!=='string') return null;
   const parts=fen.trim().split(/\s+/);
-  if(parts.length<2) return null;
+  if(parts.length!==6||parts[2]!=='-'||parts[3]!=='-') return null;
+  if(!/^\d+$/.test(parts[4])||!/^[1-9]\d*$/.test(parts[5])) return null;
   const side=fenToSide(parts[1]);
   if(!side) return null;
   const rows=parts[0].split('/');
@@ -103,30 +104,45 @@ function b64urlEncode(str){
 let B64IDX=null;
 function b64urlDecode(s){
   if(!B64IDX){ B64IDX={}; for(let i=0;i<B64CH.length;i++) B64IDX[B64CH[i]]=i; }
-  s=String(s).replace(/-/g,'+').replace(/_/g,'/');
-  const pad=(4-(s.length%4))%4;
-  s+='===='.slice(0,pad);
+  if(typeof s!=='string') s=String(s);
+  if(!/^[A-Za-z0-9+/_-]*={0,2}$/.test(s)) return null;
+  const eq=s.indexOf('=');
+  const body=eq<0?s:s.slice(0,eq);
+  const padding=eq<0?0:s.length-eq;
+  if(body.length%4===1) return null;
+  const expected=(4-body.length%4)%4;
+  if(padding&&(padding!==expected||s.length%4!==0)) return null;
+  const normalized=body.replace(/-/g,'+').replace(/_/g,'/');
+  const padded=normalized+'='.repeat(expected);
   const bytes=[];
-  for(let i=0;i<s.length;i+=4){
+  for(let i=0;i<padded.length;i+=4){
     const q=[];
     for(let j=0;j<4;j++){
-      const ch=s[i+j];
+      const ch=padded[i+j];
       if(ch==='=') q.push(-1);
       else{ const v=B64IDX[ch]; if(v===undefined) return null; q.push(v); }
     }
-    if(q[1]===-1) return null;                       // 每组至少两个有效字符
+    if(q[0]===-1||q[1]===-1) return null;
     const n=(q[0]<<18)|(q[1]<<12)|((q[2]===-1?0:q[2])<<6)|(q[3]===-1?0:q[3]);
     bytes.push((n>>16)&255);
     if(q[2]!==-1) bytes.push((n>>8)&255);
     if(q[3]!==-1) bytes.push(n&255);
   }
-  let out='', i=0;                                   // UTF-8 解码
+  let out='', i=0;                                   // 严格 UTF-8 解码
   while(i<bytes.length){
-    const b0=bytes[i++]; let cp;
-    if(b0<0x80) cp=b0;
-    else if((b0&0xE0)===0xC0) cp=((b0&0x1F)<<6)|(bytes[i++]&0x3F);
-    else if((b0&0xF0)===0xE0) cp=((b0&0x0F)<<12)|((bytes[i++]&0x3F)<<6)|(bytes[i++]&0x3F);
-    else cp=((b0&0x07)<<18)|((bytes[i++]&0x3F)<<12)|((bytes[i++]&0x3F)<<6)|(bytes[i++]&0x3F);
+    const b0=bytes[i++]; let cp, extra, min;
+    if(b0<0x80){ out+=String.fromCharCode(b0); continue; }
+    if(b0>=0xC2&&b0<=0xDF){ cp=b0&0x1F; extra=1; min=0x80; }
+    else if(b0>=0xE0&&b0<=0xEF){ cp=b0&0x0F; extra=2; min=0x800; }
+    else if(b0>=0xF0&&b0<=0xF4){ cp=b0&0x07; extra=3; min=0x10000; }
+    else return null;
+    if(i+extra>bytes.length) return null;
+    for(let j=0;j<extra;j++){
+      const b=bytes[i++];
+      if((b&0xC0)!==0x80) return null;
+      cp=(cp<<6)|(b&0x3F);
+    }
+    if(cp<min||cp>0x10FFFF||(cp>=0xD800&&cp<=0xDFFF)) return null;
     out+=String.fromCodePoint(cp);
   }
   return out;
@@ -137,7 +153,8 @@ function decodeConnCode(code){
   if(!s) return null;
   if(/^v=0/.test(s)) return { raw:true, t:null, sdp:s };   // 原始 SDP：offer/answer 由本地角色决定
   if(!s.startsWith('XQ1:')) return null;
-  const json=b64urlDecode(s.slice(4));
+  let json;
+  try{ json=b64urlDecode(s.slice(4)); }catch(e){ return null; }
   if(json===null) return null;
   let obj; try{ obj=JSON.parse(json); }catch(e){ return null; }
   if(!obj||obj.v!==1||typeof obj.sdp!=='string'||!obj.sdp) return null;
@@ -479,15 +496,20 @@ function validRecord(rec){
   if(!parseFen(rec.startFen)) return false;
   if(!Array.isArray(rec.moves)) return false;
   for(const mv of rec.moves) if(!moveFromStr(mv)) return false;
-  if(rec.result!=null && RESULT_CODES.indexOf(rec.result)<0) return false;
+  if(typeof rec.result!=='string'||RESULT_CODES.indexOf(rec.result)<0) return false;
   const st=replayFrom(rec.startFen,rec.moves);
   if(!st) return false;
-  if((rec.result||'*')!==st.result){
+  const result=rec.result||'*';
+  const eb=rec.meta&&rec.meta.endedBy;
+  if(eb!=null){
+    if(eb!=='resign'&&eb!=='agreement') return false;
+    if(st.result!=='*'||result==='*') return false;
+    if(eb==='resign'&&result!=='1-0'&&result!=='0-1') return false;
+    if(eb==='agreement'&&result!=='1/2-1/2') return false;
+  }
+  if(result!==st.result){
     // 认输/协议和棋：着法推演不到终局，凭 meta.endedBy 与结果码自洽性放行
-    const eb=rec.meta&&rec.meta.endedBy;
-    const okEnd = st.result==='*' && rec.result && rec.result!=='*' &&
-      ((eb==='resign'&&(rec.result==='1-0'||rec.result==='0-1')) ||
-       (eb==='agreement'&&rec.result==='1/2-1/2'));
+    const okEnd=st.result==='*'&&result!=='*'&&eb!=null;
     if(!okEnd) return false;
   }
   return true;

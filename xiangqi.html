@@ -113,6 +113,7 @@
   #cfgOverlay .chk{ display:flex; align-items:center; gap:8px; }
   #cfgOverlay .chk input{ width:auto; margin:0; }
   #cfgOverlay details{ margin-top:8px; font-size:13px; }
+  #cfgOverlay .hint{ font-size:12px; color:#8a6a3a; line-height:1.5; margin:8px 0; }
   #cfgOverlay summary{ cursor:pointer; }
   #cfgOverlay .cfgBtns{ display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
   #cfgOverlay button{ background:#7a201511; border:1px solid #7a201555; color:#7a2015; }
@@ -171,6 +172,7 @@
     <button id="btnLoad" title="加载本游戏导出的 TXT 棋谱，单步或自动回放">📥 加载棋谱</button>
     <button id="btnNet" title="联机对局：WebRTC 点对点（手动/中转信令）或服务器中转（非 P2P）">🌐 联机</button>
     <button id="btnSettings" title="设置：昵称、音效与联机参数">⚙ 设置</button>
+    <button id="btnAi" title="电脑对弈：阵营、算法与强度">🤖 电脑</button>
     <button id="btnHelp" title="帮助：联网对战详细教程与常见问题排查">❓ 帮助</button>
     <input type="file" id="fileLoad" accept=".txt,text/plain" style="display:none">
   </div>
@@ -209,6 +211,32 @@
       <h2>设置</h2>
       <label>昵称<input id="cfgName" type="text" maxlength="24" placeholder="你的昵称（联机预留）"></label>
       <label class="chk"><input id="cfgSound" type="checkbox" checked>音效</label>
+      <fieldset id="cfgAi">
+        <legend>电脑对弈</legend>
+        <label class="chk"><input id="cfgAiEnabled" type="checkbox">启用电脑</label>
+        <label>电脑阵营
+          <select id="cfgAiSide">
+            <option value="black">执黑（你执红）</option>
+            <option value="red">执红（你执黑）</option>
+            <option value="both">双方自动对弈</option>
+          </select>
+        </label>
+        <label>算法
+          <select id="cfgAiAlgorithm">
+            <option value="eleeye">ElephantEye</option>
+            <option value="random">随机着法</option>
+          </select>
+        </label>
+        <label>强度
+          <select id="cfgAiStrength">
+            <option value="1">新手 · 深度 1</option>
+            <option value="2">普通 · 深度 2</option>
+            <option value="3">进阶 · 深度 3</option>
+            <option value="4" selected>大师 · 深度 4</option>
+          </select>
+        </label>
+        <p class="hint">电脑回合自动走子；选择“双方自动对弈”可连续自动对局。联机或回放时暂停。</p>
+      </fieldset>
       <div id="cfgNet">
         <fieldset>
           <legend>联机</legend>
@@ -428,6 +456,7 @@ const engine=new Engine();
 /* ============ UI 状态（对局状态归 Engine 所有） ============ */
 let sel=null, legalTargets=[], moving=false, soundOn=true;
 let replayRec=null, replayList=[], replayPos=0, replayActive=false, replayTimer=null;
+let aiTimer=null, aiThinking=false, aiToken=0, aiNotice='';
 
 /* ============ 音效（Web Audio 合成，无需音频文件） ============ */
 let AC=null;
@@ -546,6 +575,9 @@ function clearPieceEls(){
   }
 }
 function rebuildPieces(){ clearPieceEls(); render(); }
+function escapeHtml(value){
+  return String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
 function render(){
   const bd=engine.board;
   for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
@@ -580,9 +612,15 @@ function render(){
     : `<span class="dot" style="background:${dotColor}"></span>${engine.turn===RED?'红方走棋':'黑方走棋'}${inCheck(bd,engine.turn)?' ⚠️ 将军!':''}`;
   if(net && net.state!=='closed'){
     st += net.state==='playing'
-      ? `<br><span style="font-size:13px">联机中 · 我执${net.mySide===RED?'红':'黑'}${net.peerName?' vs '+net.peerName:''}${net.mySide===engine.turn?'（轮到我）':''}</span>`
+      ? `<br><span style="font-size:13px">联机中 · 我执${net.mySide===RED?'红':'黑'}${net.peerName?' vs '+escapeHtml(net.peerName):''}${net.mySide===engine.turn?'（轮到我）':''}</span>`
       : `<br><span style="font-size:13px">联机${net.state==='ended'?'（已结束）':'（连接中…）'}</span>`;
   }
+  if(config.ai.enabled && !netActive() && !replayActive){
+    const aiSide=config.ai.side==='both'?'双电脑':config.ai.side==='red'?'电脑执红':'电脑执黑';
+    const aiAlgo=config.ai.algorithm==='eleeye'?'ElephantEye':'随机';
+    st += `<br><span style="font-size:13px">🤖 ${aiSide} · ${aiAlgo} · 深度${config.ai.strength}${aiThinking?' · 思考中…':''}</span>`;
+  }
+  if(aiNotice) st += `<br><span style="font-size:13px">${escapeHtml(aiNotice)}</span>`;
   document.getElementById('status').innerHTML = st;
 }
 
@@ -603,7 +641,7 @@ function renderRecord(){
 
 /* ============ 交互 ============ */
 function onCell(r,c){
-  if(engine.gameOver||replayActive||moving) return;   // 回放模式下禁止手动走子；滑动动画期间忽略点击
+  if(engine.gameOver||replayActive||moving||aiThinking||aiBlocksHuman()) return;   // 回放/AI 回合及动画期间禁止手动走子
   const p=engine.board[r][c];
   if(sel){
     if(sel[0]===r&&sel[1]===c){ sel=null; legalTargets=[]; render(); return; }  // 再点已选中的棋子=取消选择
@@ -626,7 +664,8 @@ function endLabel(result,endKind,winner){
   return '进行中';
 }
 
-function doMove(fr,fc,tr,tc){
+function doMove(fr,fc,tr,tc,fromAI=false){
+  if(!fromAI&&(aiThinking||aiBlocksHuman())) return;
   const mv=moveToStr([fr,fc],[tr,tc]);
   let r;
   if(netActive()){                       // 联机：经 NetGame 校验+应用并广播（不写本地存档）
@@ -640,6 +679,77 @@ function doMove(fr,fc,tr,tc){
     saveGame();
   }
 }
+/* ============ 电脑对弈（本地模式；联机/回放自动暂停） ============ */
+function aiSideName(side){ return side===RED?'red':'black'; }
+function aiTurn(){
+  if(!config.ai.enabled||netActive()||replayActive||engine.gameOver||moving)return false;
+  return config.ai.side==='both'||config.ai.side===aiSideName(engine.turn);
+}
+function aiBlocksHuman(){
+  return !netActive()&&!replayActive&&config.ai.enabled&&
+    (config.ai.side==='both'||config.ai.side===aiSideName(engine.turn));
+}
+function cancelAi(){
+  ++aiToken;
+  if(aiTimer!==null){ clearTimeout(aiTimer); aiTimer=null; }
+  aiThinking=false;
+  aiNotice='';
+}
+function scheduleAi(delay=350){
+  if(!aiTurn()||aiThinking||aiTimer!==null)return;
+  const token=++aiToken;
+  aiTimer=setTimeout(()=>{ aiTimer=null; if(token===aiToken)runAi(token); },delay);
+}
+function aiLegalMoves(e){
+  const result=[];
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const p=e.board[r][c]; if(!p||sideOf(p)!==e.turn)continue;
+    for(const[toR,toC]of legalMoves(e.board,r,c))result.push({from:[r,c],to:[toR,toC]});
+  }
+  return result;
+}
+function aiRandomMove(e){
+  const moves=aiLegalMoves(e);
+  return moves.length?moves[Math.floor(Math.random()*moves.length)]:null;
+}
+async function runAi(token){
+  if(token!==aiToken||!aiTurn())return;
+  aiNotice=''; aiThinking=true; render();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  if(token!==aiToken||!aiTurn()){ aiThinking=false; return; }
+  const side=engine.turn, fen=engine.fen(), algorithm=config.ai.algorithm, depth=config.ai.strength;
+  let move=null;
+  try{
+    if(algorithm==='eleeye'){
+      const api=globalThis.XQZig;
+      if(!api)throw new Error('ElephantEye unavailable');
+      if(api.ready)await api.ready;
+      if(!api.search)throw new Error('ElephantEye search unavailable');
+      const result=api.search(fen,depth,1000000,{startFen:engine.startFen,moves:engine.moves.map(record=>record.mv)});
+      if(result.hasBestMove&&result.pv.length)move=result.pv[0];
+    }else move=aiRandomMove(engine);
+  }catch(err){ /* random fallback below keeps local play available */ }
+  if(!move&&algorithm==='eleeye'){
+    move=aiRandomMove(engine);
+    if(move)aiNotice='ElephantEye 未就绪，已改用随机着法';
+  }
+  if(token!==aiToken)return;
+  if(side!==engine.turn||!aiTurn()){ aiThinking=false; render(); return; }
+  aiThinking=false;
+  if(move){
+    const text=typeof move==='string'?move:moveToStr(move.from,move.to);
+    const pos=moveFromStr(text);
+    if(pos){
+      const before=engine.moves.length;
+      doMove(pos.from[0],pos.from[1],pos.to[0],pos.to[1],true);
+      if(engine.moves.length===before)scheduleAi(500);
+    }
+  }else{
+    aiNotice='没有可走的着法';
+    render();
+  }
+}
+
 /* 走子视觉管线（本地与远着共用）：滑动动画 + 音效 + 将军/终局提示。
    棋子 DOM 元素直接挪到目标格（CSS transition 负责滑动），被吃棋子缩小淡出；
    动画期间用 moving 屏蔽点击 */
@@ -652,14 +762,14 @@ function moveVisuals(fr,fc,tr,tc,r){
     movedEl.style.zIndex=7;
     const [x,y]=px(tr,tc); movedEl.style.left=x+'px'; movedEl.style.top=y+'px';
     moving=true;
-    setTimeout(()=>{ moving=false; movedEl.style.zIndex=''; },200);
+    setTimeout(()=>{ moving=false; movedEl.style.zIndex=''; scheduleAi(250); },200);
   }
   if(engine.gameOver) sndWin();
   else if(r.check) sndCheck();
   else if(r.captured) sndCapture(); else sndMove();
   if(engine.gameOver) showEndOverlay();
   sel=null; legalTargets=[];
-  renderRecord(); render();
+  renderRecord(); render(); scheduleAi(250);
 }
 /* 终局弹窗（本地与联机共用） */
 function showEndOverlay(){
@@ -702,6 +812,7 @@ const DEFAULT_CONFIG={
     stunUrls:[],
     turnUrl:'', turnUser:'', turnPass:''
   },
+  ai:{ enabled:false, side:'black', algorithm:'eleeye', strength:4 },
   sound:true
 };
 function validConfig(c){
@@ -716,13 +827,25 @@ function validConfig(c){
   if(typeof n.relayTLS!=='boolean') return false;
   if(!Array.isArray(n.stunUrls)||!n.stunUrls.every(x=>typeof x==='string')) return false;
   if(typeof n.turnUrl!=='string'||typeof n.turnUser!=='string'||typeof n.turnPass!=='string') return false;
+  if(c.ai!==undefined){
+    const a=c.ai;
+    if(!a||typeof a!=='object') return false;
+    if(typeof a.enabled!=='boolean') return false;
+    if(!['red','black','both'].includes(a.side)) return false;
+    if(!['eleeye','random'].includes(a.algorithm)) return false;
+    if(!Number.isInteger(a.strength)||a.strength<1||a.strength>4) return false;
+  }
   if(typeof c.sound!=='boolean') return false;
   return true;
 }
 function loadConfig(){
   try{
     const c=JSON.parse(localStorage.getItem(CONFIG_KEY));
-    if(validConfig(c)) return c;
+    if(c&&c.ai&&(c.ai.algorithm==='zig'||c.ai.algorithm==='js'))c.ai.algorithm='eleeye';
+    if(validConfig(c)){
+      if(!c.ai)c.ai=JSON.parse(JSON.stringify(DEFAULT_CONFIG.ai));
+      return c;
+    }
   }catch(e){}
   return JSON.parse(JSON.stringify(DEFAULT_CONFIG));   // 深拷贝默认值
 }
@@ -742,6 +865,11 @@ function updateNetVisibility(){
 function configToForm(c){
   document.getElementById('cfgName').value=c.player.name;
   document.getElementById('cfgSound').checked=c.sound;
+  const ai=c.ai||DEFAULT_CONFIG.ai;
+  document.getElementById('cfgAiEnabled').checked=ai.enabled;
+  document.getElementById('cfgAiSide').value=ai.side;
+  document.getElementById('cfgAiAlgorithm').value=ai.algorithm;
+  document.getElementById('cfgAiStrength').value=String(ai.strength);
   document.getElementById('cfgMode').value=c.net.mode;
   document.getElementById('cfgHost').value=c.net.relayHost;
   document.getElementById('cfgPort').value=String(c.net.relayPort);
@@ -769,11 +897,21 @@ function readFormToConfig(){
       turnUser:document.getElementById('cfgTurnUser').value.trim(),
       turnPass:document.getElementById('cfgTurnPass').value
     },
+    ai:{
+      enabled:document.getElementById('cfgAiEnabled').checked,
+      side:document.getElementById('cfgAiSide').value,
+      algorithm:document.getElementById('cfgAiAlgorithm').value,
+      strength:parseInt(document.getElementById('cfgAiStrength').value,10)
+    },
     sound:document.getElementById('cfgSound').checked
   };
   return validConfig(c)? c : null;
 }
 document.getElementById('btnSettings').onclick=()=>{
+  configToForm(config);
+  document.getElementById('cfgOverlay').classList.add('show');
+};
+document.getElementById('btnAi').onclick=()=>{
   configToForm(config);
   document.getElementById('cfgOverlay').classList.add('show');
 };
@@ -784,11 +922,13 @@ document.getElementById('cfgSave').onclick=()=>{
   const c=readFormToConfig();
   if(!c){ alert('配置无效：请检查端口（1-65535）等字段'); return; }
   config=c; saveConfig(); applySoundConfig();
+  cancelAi(); scheduleAi(150);
   document.getElementById('cfgOverlay').classList.remove('show');
 };
 document.getElementById('cfgReset').onclick=()=>{
   config=JSON.parse(JSON.stringify(DEFAULT_CONFIG));
   saveConfig(); configToForm(config); applySoundConfig();
+  cancelAi(); scheduleAi(150);
 };
 
 /* ============ 控制按钮 ============ */
@@ -805,6 +945,7 @@ function restart(){
   try{ localStorage.removeItem(SAVE_KEY); }catch(e){}   // 开新局即清除存档
   renderRecord();
   rebuildPieces();
+  cancelAi(); scheduleAi(300);
 }
 document.getElementById('btnRestart').onclick=()=>{ restart(); sndSelect(); };
 document.getElementById('btnUndo').onclick=()=>{
@@ -815,6 +956,7 @@ document.getElementById('btnUndo').onclick=()=>{
   sel=null; legalTargets=[]; moving=false;
   document.getElementById('overlay').classList.remove('show');
   sndMove(); renderRecord(); rebuildPieces(); saveGame();
+  cancelAi(); scheduleAi(300);
 };
 document.getElementById('btnSound').onclick=function(){
   soundOn=!soundOn; config.sound=soundOn; saveConfig();
@@ -837,18 +979,20 @@ function timeStamp(){
   return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 }
 document.getElementById('btnExport').onclick=()=>{
-  let startFen, mvList, list, resLine, resultCode;
+  let startFen, mvList, list, resLine, resultCode, endedBy=null;
   if(replayActive){
     /* 回放模式下导出当前加载的棋谱，而不是内存里的旧对局 */
     if(!replayList.length){ alert('当前回放没有棋谱'); return; }
     startFen=replayRec.startFen; mvList=replayRec.moves; list=replayList;
     resultCode=replayRec.result;
+    endedBy=replayRec.endedBy||null;
     resLine = resultCode==='*' ? '棋谱回放（未分胜负）'
                                : endLabel(resultCode,replayRec.endKind,replayRec.winner);
   }else{
     if(!engine.moves.length){ alert('还没有走子，暂无棋谱可导出'); return; }
     startFen=engine.startFen; mvList=engine.moves.map(m=>m.mv); list=engine.moves;
     resultCode=engine.result;
+    endedBy=(engine.endKind==='resign'||engine.endKind==='agreement')?engine.endKind:null;
     resLine = engine.gameOver ? endLabel(engine.result,engine.endKind,engine.winner) : '进行中';
   }
   const lines=['中国象棋对局棋谱',`日期：${new Date().toLocaleString()}`,`结果：${resLine}`,''];
@@ -861,14 +1005,15 @@ document.getElementById('btnExport').onclick=()=>{
   lines.push('FEN '+startFen);
   lines.push('MOVES '+mvList.join(' '));
   lines.push('RESULT '+resultCode);
+  if(endedBy) lines.push('ENDEDBY '+endedBy);
   downloadFile(`棋谱_${timeStamp()}.txt`, '\ufeff'+lines.join('\n'), 'text/plain;charset=utf-8');
   sndSelect();
 };
 
 /* ============ 棋谱加载与回放（仅新格式；旧版坐标行不再支持） ============ */
-/* 解析 TXT 数据块 → {kind:'record',startFen,moves,result} | {kind:'legacy'} | {kind:'invalid',reason} */
+/* 解析 TXT 数据块 → {kind:'record',startFen,moves,result,endedBy} | {kind:'legacy'} | {kind:'invalid',reason} */
 function parseGameRecord(text){
-  let legacy=false, startFen=null, moves=[], result='*', inMoves=false;
+  let legacy=false, startFen=null, moves=[], result='*', endedBy=null, inMoves=false;
   const lines=String(text).replace(/^\ufeff/,'').split(/\r?\n/);
   for(const raw of lines){
     const line=raw.trim();
@@ -883,6 +1028,11 @@ function parseGameRecord(text){
         moves.push(tk);
       }
     }
+    else if((m=line.match(/^ENDEDBY\s+(\S+)$/))){
+      if(m[1]!=='resign'&&m[1]!=='agreement') return {kind:'invalid', reason:'非法 ENDEDBY: '+m[1]};
+      endedBy=m[1];
+    }
+    else if(/^ENDEDBY(?:\s|$)/.test(line)) return {kind:'invalid', reason:'非法 ENDEDBY 行'};
     else if((m=line.match(/^RESULT\s+(\S+)$/))) result=m[1];
     else if(inMoves && /^[a-i][0-9][a-i][0-9](?:\s+[a-i][0-9][a-i][0-9])*$/.test(line)){
       /* MOVES 多行续写：整行均为坐标串时继续追加 */
@@ -895,7 +1045,7 @@ function parseGameRecord(text){
   if(!startFen) return {kind:'invalid', reason:'缺少 FEN 行'};
   if(!moves.length) return {kind:'invalid', reason:'缺少 MOVES 着法数据'};
   if(RESULT_CODES.indexOf(result)<0) return {kind:'invalid', reason:'非法 RESULT: '+result};
-  return {kind:'record', startFen, moves, result};
+  return {kind:'record', startFen, moves, result, endedBy};
 }
 /* 回放第 replayPos 步之后的局面（从棋谱起始局面重放） */
 function applyReplayPos(){
@@ -961,15 +1111,20 @@ document.getElementById('fileLoad').onchange=function(){
     /* 逐步校验：起始 FEN、轮到该方、着法合法、终局后无余着、RESULT 与推演一致 */
     const st=replayFrom(parsed.startFen, parsed.moves);
     if(!st){ alert('棋谱校验未通过：着法不合法或对局结束后仍有着法，无法加载'); return; }
-    if(st.result!==parsed.result){
-      alert(`棋谱 RESULT（${parsed.result}）与着法推演结果（${st.result}）不符，无法加载`);
+    const rec={ format:RECORD_FORMAT, startFen:parsed.startFen, moves:parsed.moves,
+                result:parsed.result, meta:parsed.endedBy?{endedBy:parsed.endedBy}:{} };
+    if(!validRecord(rec)){
+      alert(`棋谱 RESULT（${parsed.result}）与着法推演结果（${st.result}）或 endedBy 不符，无法加载`);
       return;
     }
+    const loaded=new Engine();
+    if(!loaded.loadRecord(rec)){ alert('棋谱校验未通过：记录重建失败'); return; }
     if(engine.moves.length && !confirm('加载棋谱将放弃当前对局并进入回放模式，继续吗？')) return;
     stopReplayTimer();
     replayActive=true;
-    replayRec={ startFen:st.startFen, moves:parsed.moves, result:st.result, endKind:st.endKind, winner:st.winner };
-    replayList=st.moves; replayPos=0;
+    replayRec={ startFen:loaded.startFen, moves:parsed.moves, result:loaded.result,
+                endKind:loaded.endKind, winner:loaded.winner, endedBy:parsed.endedBy||null };
+    replayList=loaded.moves; replayPos=0;
     document.getElementById('replayBar').style.display='flex';
     applyReplayPos(); updateReplayBar();
   };
@@ -1025,6 +1180,7 @@ function wireDC(ch){
   dc.onclose=()=>{ if(net) net.peerLeft(); };
 }
 function newNetGame(wantSide){
+  cancelAi();
   net=new NetGame(engine,netTransport(),{ name:config.player.name||'', wantSide });
   net.onEvent=netEvent;
 }
@@ -1097,10 +1253,11 @@ function netTeardown(){
   try{ if(ws&&ws.readyState<=1) ws.close(); }catch(e){}
   net=null; rtc=null; dc=null; ws=null; netRole=null; netViaRelay=false;
   netDataViaServer=false; netSrvJoined=false; netWsClosing=false;
-  relayPeerWaiters=[];
+  relayPeerWaiters=[]; relayPeerJoined=false;
   $('btnUndo').disabled=false;
   setNetView('menu'); netSetStatus('未连接');
   rebuildPieces();   // 恢复常规朝向（红在下）
+  cancelAi(); scheduleAi(300);
 }
 
 /* ---- 面板视图 ---- */
@@ -1209,10 +1366,15 @@ function wsConnect(url,onMsg){
 }
 function wsSend(obj){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(obj)); }
 let relayPeerWaiters=[];   // 中转房主等配对完成再发连接码（relay 无 peer 时丢弃消息）
-function relayWaitPeer(){ return new Promise(res=>{ relayPeerWaiters.push(res); }); }
+let relayPeerJoined=false;
+function relayWaitPeer(){
+  if(relayPeerJoined) return Promise.resolve();
+  return new Promise(res=>{ relayPeerWaiters.push(res); });
+}
 function wsMessage(m){
   if(m.t==='joined') netSetStatus('已进入房间 '+(m.room||'')+'，等待对方…');
   else if(m.t==='peer-joined'){
+    relayPeerJoined=true;
     netSetStatus('对方已加入，正在建立直连…');
     while(relayPeerWaiters.length) relayPeerWaiters.shift()();
   }
@@ -1243,6 +1405,7 @@ async function relaySetup(room){
 }
 $('netRelayHost').onclick=async ()=>{
   netRole='host'; netViaRelay=true;
+  relayPeerWaiters=[]; relayPeerJoined=false;
   const room=($('netRoom').value.trim()||genRoom()).toUpperCase().slice(0,8);
   $('netRoom').value=room;
   setNetView('host');
@@ -1272,6 +1435,7 @@ $('netRelayJoin').onclick=async ()=>{
   const roomIn=$('netRoom').value.trim();
   if(!roomIn){ alert('请填写房间号'); return; }
   netRole='guest'; netViaRelay=true;
+  relayPeerWaiters=[]; relayPeerJoined=false;
   const room=roomIn.toUpperCase().slice(0,8);
   $('netRoom').value=room;
   setNetView('guest');
@@ -1381,6 +1545,7 @@ window.addEventListener('resize',fitBoard);
 fitBoard();
 applySoundConfig();
 if(!restoreGame()) restart();     // 有存档则恢复对局，否则开新局
+scheduleAi(300);
 /* 对局进行中刷新/关闭页面时提示，防止误丢棋局 */
 window.addEventListener('beforeunload', e=>{
   if(((engine.moves.length && !engine.gameOver) || netBusy()) && !replayActive){

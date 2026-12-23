@@ -65,6 +65,7 @@ function peerOf(conn) {
   return v.clients.find(c => c !== conn) || null;
 }
 attachUpgrade(server, {
+  path:'/ws',
   onConnection(conn) {
     const state = { joined: false };
     conn.onMessage(msgs => {

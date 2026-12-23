@@ -30,7 +30,8 @@
       this.engine = engine;
       this.t = transport;
       this.name = String((opts && opts.name) || '').slice(0, 24);
-      this.wantSide = (opts && opts.wantSide) || null;      // 'r' | 'b' | null
+      const requested=opts&&opts.wantSide;
+      this.wantSide=requested==='r'||requested==='b'?requested:null;
       this.nonce = Math.random().toString(36).slice(2, 12);
       this.state = 'connecting';                            // connecting→negotiating→playing→ended→closed
       this.mySide = null;
@@ -100,12 +101,19 @@
         this._closed('proto-mismatch');
         return;
       }
+      const theirs=m.wantSide==null?null:m.wantSide;
+      if((theirs!==null&&theirs!=='r'&&theirs!=='b')||
+         typeof m.nonce!=='string'||!m.nonce||m.nonce===this.nonce){
+        this.emit('fatal', { reason: 'hello-invalid' });
+        this._closed('hello-invalid');
+        return;
+      }
       this.peerName = String(m.name || '').slice(0, 24);
       if (!this._myHelloSent) this._sendHello();            // 回握手
       if (this.mySide) return;                              // 已解决过阵营
       /* 阵营裁决（双方独立计算、结论互补）：
          意愿互补 → 各自按意愿；意愿相同或一方无意愿 → nonce 小者执红 */
-      const mine = this.wantSide, theirs = m.wantSide || null;
+      const mine = this.wantSide;
       let side;
       if (mine && theirs && mine !== theirs) side = mine;
       else if (mine && !theirs) side = mine;
@@ -134,8 +142,9 @@
     sendMove(mv) {
       if (this.state !== 'playing') return { ok: false, reason: 'state' };
       if (this.engine.turn !== this.mySide) return { ok: false, reason: 'wrongturn' };
-      const str = typeof mv === 'string' ? mv : XQ.moveToStr(mv.from, mv.to);
-      if (!XQ.moveFromStr(str)) return { ok: false, reason: 'badmove' };
+      const str=typeof mv==='string'?mv:
+        (mv&&Array.isArray(mv.from)&&Array.isArray(mv.to)?XQ.moveToStr(mv.from,mv.to):null);
+      if(!str||!XQ.moveFromStr(str)) return { ok: false, reason: 'badmove' };
       const r = this.engine.applyMove(str);
       if (!r.ok) return r;
       this.send({ t: 'move', mv: str, seq: this.engine.moves.length - 1 });
@@ -143,11 +152,17 @@
       return r;
     }
     _onMove(m) {
-      if (this.state === 'ended') return;
+      if (this.state !== 'playing') return;
       const expected = this.engine.moves.length;
       if (m.seq !== expected) {
         if (typeof m.seq === 'number' && m.seq < expected) return;   // 重复/迟到：忽略
         this.send({ t: 'resync', have: expected });                  // 缺口：请求补全
+        return;
+      }
+      if(typeof m.mv!=='string'||!XQ.moveFromStr(m.mv)){
+        this.send({ t: 'error', reason: 'illegal-remote-move' });
+        this.emit('fatal', { reason: 'illegal-remote-move' });
+        this._closed('illegal-remote-move');
         return;
       }
       const r = this.engine.applyMove(m.mv);
@@ -168,50 +183,71 @@
 
     /* ---- 同步与校验 ---- */
     _onResyncReq() {
+      if(this.state!=='playing') return;
       this.send({ t: 'sync', startFen: this.engine.startFen,
                   moves: this.engine.moves.map(m => m.mv),
                   count: this.engine.moves.length });
     }
     _onSync(m) {
-      const st = XQ.replayFrom(m.startFen, Array.isArray(m.moves) ? m.moves : []);
-      if (!st) {
+      if(this.state!=='playing') return;
+      if(!Array.isArray(m.moves)||m.count!==m.moves.length||
+         m.moves.some(mv=>!XQ.moveFromStr(mv))){
         this.emit('fatal', { reason: 'sync-invalid' });
         this._closed('sync-invalid');
         return;
       }
-      const e = this.engine;
-      e.startFen = st.startFen; e.side0 = st.side0;
-      e.board = st.board; e.turn = st.turn;
-      e.moves = st.moves; e.repCount = st.repCount; e.lastMove = st.lastMove;
-      e.gameOver = st.gameOver; e.matedKing = st.matedKing;
-      e.result = st.result; e.endKind = st.endKind; e.winner = st.winner;
-      this._fenMoves = e.moves.length;
+      const st=XQ.replayFrom(m.startFen,m.moves);
+      const localStart=XQ.parseFen(this.engine.startFen);
+      const remoteStart=XQ.parseFen(m.startFen);
+      if(!st||!localStart||!remoteStart||
+         XQ.fenKey(localStart.board,localStart.side)!==XQ.fenKey(remoteStart.board,remoteStart.side)){
+        this.emit('fatal', { reason: 'sync-invalid' });
+        this._closed('sync-invalid');
+        return;
+      }
+      const e=this.engine;
+      e.startFen=st.startFen; e.side0=st.side0;
+      e.board=st.board; e.turn=st.turn;
+      e.moves=st.moves; e.repCount=st.repCount; e.lastMove=st.lastMove;
+      e.gameOver=st.gameOver; e.matedKing=st.matedKing;
+      e.result=st.result; e.endKind=st.endKind; e.winner=st.winner;
+      this._fenMoves=e.moves.length;
       this.emit('resynced', { count: e.moves.length });
-      if (e.gameOver) { this._sendEndCheck(); }
-      else if (this.state === 'ended') { this.state = 'playing'; this.emit('status', { state: this.state }); }
+      if(e.gameOver) this._sendEndCheck();
     }
     sendFenCheck() {
       this.send({ t: 'fen-check', key: XQ.fenKey(this.engine.board, this.engine.turn),
                   seq: this.engine.moves.length });
     }
     _onFenCheck(m) {
-      const key = XQ.fenKey(this.engine.board, this.engine.turn);
-      if (typeof m.key === 'string' && m.key !== key) {
+      if(this.state!=='playing') return;
+      if(typeof m.key!=='string'||!Number.isInteger(m.seq)){
+        this.emit('desync', { reason: 'fen-check-invalid' });
+        this._closed('desync');
+        return;
+      }
+      const expected=this.engine.moves.length;
+      if(m.seq<expected) return;                         // 过期校验直接忽略
+      if(m.seq>expected){
+        this.send({ t: 'resync', have: expected });
+        return;
+      }
+      const key=XQ.fenKey(this.engine.board,this.engine.turn);
+      if(m.key!==key){
         this.emit('desync', { key: m.key, mine: key, seq: m.seq });
         this._closed('desync');
       }
     }
-
     /* ---- 终局相关 ---- */
     resignGame() {
       if (this.state !== 'playing' || !this.mySide) return false;
-      this.engine.resign(this.mySide);
+      if(!this.engine.resign(this.mySide)) return false;
       this.send({ t: 'resign' });
       this._finish();
       return true;
     }
     _onResign() {
-      if (!this.mySide) return;
+      if(this.state!=='playing'||this.engine.gameOver||!this.mySide) return;
       this.engine.resign(this.mySide === 'r' ? 'b' : 'r');  // 对方认输 → 我方胜
       this._finish();
     }
@@ -222,7 +258,7 @@
     }
     acceptDraw() {
       if (this.state !== 'playing') return false;
-      this.engine.agreeDraw();
+      if(!this.engine.agreeDraw()) return false;
       this.send({ t: 'draw-accept' });
       this._finish();
       return true;
@@ -233,6 +269,7 @@
       return true;
     }
     _onDrawAccept() {
+      if(this.state!=='playing'||this.engine.gameOver) return;
       this.engine.agreeDraw();
       this._finish();
     }
@@ -245,8 +282,18 @@
       this._finish();
     }
     _onEnd(m) {
-      if (this.engine.result !== m.result) {
-        this.emit('desync', { reason: 'end-result', theirs: m.result, mine: this.engine.result });
+      if(this.state==='ended'||this.state==='closed') return;
+      if(this.state!=='playing') return;
+      const resultOK=m.result==='1-0'||m.result==='0-1'||m.result==='1/2-1/2';
+      const kindOK=m.result==='1/2-1/2'
+        ? (m.endKind==='repetition'||m.endKind==='agreement')
+        : (m.endKind==='checkmate'||m.endKind==='stalemate'||m.endKind==='resign');
+      const winnerOK=m.result==='1/2-1/2'?m.winner===null:
+        m.winner===(m.result==='1-0'?'r':'b');
+      if(!resultOK||!kindOK||!winnerOK||!this.engine.gameOver||
+         this.engine.result!==m.result||this.engine.endKind!==m.endKind||
+         this.engine.winner!==m.winner){
+        this.emit('desync', { reason: 'end-mismatch', theirs: m.result, mine: this.engine.result });
         this._closed('desync');
         return;
       }

@@ -141,6 +141,23 @@ async function joinClient(room, name) {
     ok((await next(F, m => m.t === 'joined')).t === 'joined', '丢弃与断开后服务存活（新房可建）');
   }
 
+  console.log('== W7. 升级路径限制 ==');
+  {
+    let rejected=false, settled=false;
+    await new Promise(resolve=>{
+      const ws=new WebSocket(`ws://127.0.0.1:${PORT}/not-ws`);
+      const done=value=>{
+        if(settled) return;
+        settled=true; rejected=value; resolve();
+      };
+      ws.addEventListener('open',()=>{ done(false); try{ ws.close(); }catch(e){} });
+      ws.addEventListener('error',()=>done(true));
+      ws.addEventListener('close',()=>done(true));
+      setTimeout(()=>done(false),1000);
+    });
+    ok(rejected,'非 /ws WebSocket 升级被拒绝');
+  }
+
   console.log('\n结果: ' + passes + ' 通过, ' + fails + ' 失败');
   for (const c of clients) { try { c.ws.close(); } catch (e) {} }
   killSrv();

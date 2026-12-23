@@ -173,10 +173,11 @@ NetGame.feed → 引擎应用 → 'remote-move' 事件 → moveVisuals() 动画/
 FEN rnbakabnr/…/RNBAKABNR w - - 0 1
 MOVES h7e7 b2e2 …
 RESULT 1-0
+ENDEDBY resign
 ```
 
 - **回放模式下的导出导出 `replayRec`**（当前加载的棋谱），而非内存旧对局；结果行按棋谱终局计算（绝杀/困毙/未分胜负）。
-- **导入仅支持新格式**：`parseGameRecord()` 返回 `{kind:'record'|'legacy'|'invalid'}`；旧版 `坐标 红 7,7 7,4` 行判 legacy 并拒绝；`MOVES` 支持多行续写。record 再经 `replayFrom` 逐步校验 + RESULT 一致性核对 → 进入回放模式（防篡改）。
+- **导入仅支持新格式**：`parseGameRecord()` 返回 `{kind:'record'|'legacy'|'invalid'}`；旧版 `坐标 红 7,7 7,4` 行判 legacy 并拒绝；`MOVES` 支持多行续写。record 再经 `validRecord`/`loadRecord` 逐步校验 + RESULT/endedBy 一致性核对 → 进入回放模式（防篡改）。
 - **回放**：`applyReplayPos()` 从棋谱起始局面重放前 `replayPos` 步重建棋盘（借 `engine.setPosition` 承载显示状态）；走子方按奇偶推得；支持单步、自动播放（间隔可调、改间隔即时生效）、首尾跳转；末步自动停表。
 
 ## 13. 音效
@@ -201,16 +202,16 @@ Web Audio 实时合成，不加载资源：
 | 组 | 覆盖点 |
 |---|---|
 | 1 启动 | 棋盘生成、新局状态、初始 FEN、32 子渲染、状态栏 |
-| 2 FEN | 编解码往返（初始/中局）、走子方 w/b/r、非法 FEN 拒绝（缺字段/非法字符/双将/行数/非字符串） |
+| 2 FEN | 编解码往返（初始/中局）、走子方 w/b/r、严格六字段及非法 FEN 拒绝 |
 | 3 坐标串 | 编解码、90 格全范围往返、越界/畸形/非字符串拒绝 |
 | 4 走子 | 记谱文本、坐标串、fenKey、动画移交、wrongturn、Engine 事件/loadRecord |
 | 5 悔棋 | 状态回退、计数清除、无上限重建后与初始局面逐格一致 |
 | 6 重复判和 | 8 步触发、弹窗、记谱标注、结果码、判和后悔棋计数回退 |
 | 7 存档 | v2 记录结构、正常恢复、6 种篡改拒绝、v1 清理、损坏拒绝 |
 | 8 记谱 | 红 4 兵同列前/中/后/后、黑卒前后次序与阿拉伯数字 |
-| 9 导出 | 空局提示、记谱/FEN/MOVES/RESULT 数据块、回放导出不混入旧对局 |
+| 9 导出 | 空局提示、记谱/FEN/MOVES/RESULT/ENDEDBY 数据块、回放导出不混入旧对局 |
 | 10 解析 | 新格式（多行 MOVES、BOM）、legacy 拒绝、缺行/非法值拒绝 |
-| 11 导入 | 端到端（FileReader 桩）：进入回放、非法着法拒绝、RESULT 不符拒绝、退出回放 |
+| 11 导入 | 端到端（FileReader 桩）：进入回放、非法着法/RESULT 拒绝、认输棋谱回导、退出回放 |
 | 12 回放 | 起点、前进、后退 |
 | 13 交互 | 选中、再点取消、点击走子链路、宽/窄屏缩放与占位容器宽高 |
 | 14 配置 | 默认值、非法回落、持久化往返、保存按钮、音效应用 |
@@ -219,14 +220,14 @@ Web Audio 实时合成，不加载资源：
 | 17 联机守卫 | netActive/netBusy 判定、联机中悔棋/重开/加载拦截、走子经 NetGame、不写存档、状态栏标识、结束后清理 |
 | 18 服务器中转 | validConfig 接受 mode=server、srvWsUrl 同源/自定义/file:// 推导、netSrvBox 显隐、wantSide 接线（创建者 r/加入者 b） |
 | 19 执黑翻转 | 本地常规朝向、执黑显示位旋转 180°（棋子移到镜像格）、执红/离开联机恢复常规朝向 |
-| 20 中转信令时序 | 房主等待队列、peer-joined 唤醒、离开对局清空队列 |
-| 21 帮助与昵称 | 帮助面板默认隐藏、顶栏/联机面板两处入口、关闭收起、状态栏与对局面板显示对手昵称（为空省略） |
+| 20 中转信令时序 | 等待/事件两种到达顺序、离开对局清空队列 |
+| 21 帮助与昵称 | 帮助面板、昵称文本显示与 HTML 转义（为空省略） |
 
-页面用例规模：**174 条断言，21 个分组**。另有单元测试：`engine.test.js` 35 条
+页面用例规模：**177 条断言，21 个分组**。另有单元测试：`engine.test.js` 39 条
 （UMD 导出、44 着基准、FEN/坐标串/连接码、Engine 行为、validRecord 防篡改、
-认输/协议和记录、replayFrom）；`net.test.js` 33 条（握手时序容错、阵营裁决、
+认输/协议和记录、replayFrom）；`net.test.js` 39 条（握手时序容错、阵营裁决、
 着法同步与 seq 缺口、resync/fen-check、绝杀 end 广播、认输/和棋、心跳与断开）；
-`ws-relay.test.js` 13 条（真起 serve.js + 原生 WebSocket：房间配对、原样转发含
+`ws-relay.test.js` 14 条（真起 serve.js + 原生 WebSocket：房间配对、原样转发含
 中文/协议 error 保真、房间隔离、room-full/bad-room、peer-left、断开后存活）；
 `relay.test.js` 10 条（真起 relay.js：信令通道语义——joined/peer-joined、sig 长
 payload 保真、非 sig 不转发、no-peer/room-full/bad-room、peer-left、断开后存活）。
@@ -245,3 +246,7 @@ payload 保真、非 sig 不转发、no-peer/room-full/bad-room、peer-left、�
 7. 规则引擎为"暴力扫描 + 副本模拟"，人人在玩速度下绰绰有余；未做搜索优化（无 AI 故不需要）。
 8. 回放借 `engine.setPosition` + 直接覆写派生字段承载显示状态（非 Engine 正式 API），联机化时再收敛。
 9. 联机对局不写本地存档；认输/协议和棋谱依赖记录 `meta.endedBy` 通过校验（导出/导入已兼容）。断线重连（ICE restart + resync）协议消息已就绪、UI 未做。
+
+## 17. 机器学习调研
+
+详细的算法分类、arXiv 论文列表、数据/模型/训练方案、Zig/WASM 接入要点和验证计划见 [ML_RESEARCH.md](ML_RESEARCH.md)。该文档目前只是调研与设计方案，不改变现有规则引擎和联机协议。

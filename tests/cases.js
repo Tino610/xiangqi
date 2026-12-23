@@ -188,6 +188,13 @@ const rc = String(__blobs[0]);
 ok(rc.includes('MOVES h7e7') && !rc.includes('h0g2'), '回放导出为所加载棋谱(不混入旧对局)');
 ok(rc.includes('棋谱回放'), '回放导出结果行正确');
 replayActive = false; replayRec = null; replayList = [];
+restart();
+doMove(7, 7, 7, 4);
+engine.resign('b');
+__blobs.length = 0;
+document.getElementById('btnExport').onclick();
+const resignedTxt = String(__blobs[0]);
+ok(resignedTxt.includes('ENDEDBY resign'), '认输导出含 endedBy');
 
 console.log('== 10. 棋谱解析(仅新格式) ==');
 const txt10 = ['中国象棋对局棋谱', '1. 炮二平五　炮2平5', '',
@@ -201,6 +208,7 @@ ok(parseGameRecord('FEN ' + INIT_FEN).kind === 'invalid', '拒绝: 缺 MOVES 数
 ok(parseGameRecord('FEN ' + INIT_FEN + '\nMOVES h7e7\nRESULT 9-9').kind === 'invalid', '拒绝: 非法 RESULT');
 ok(parseGameRecord('FEN ' + INIT_FEN + '\nMOVES h7z9\nRESULT *').kind === 'invalid', '拒绝: MOVES 非法着法');
 ok(parseGameRecord('标题行\n随便说说\n').kind === 'invalid', '拒绝: 无数据块');
+ok(parseGameRecord('FEN ' + INIT_FEN + '\nMOVES h7e7\nRESULT 1-0\nENDEDBY bogus').kind === 'invalid', '拒绝: 非法 endedBy');
 
 console.log('== 11. 棋谱导入(端到端) ==');
 restart();
@@ -220,6 +228,11 @@ __alerts.length = 0;
 fl.files = [{ _text: 'FEN ' + INIT_FEN + '\nMOVES h7e7\nRESULT 1-0' }];
 fl.onchange();
 ok(__alerts.some(a => a.includes('不符')), '拒绝: RESULT 与推演不符');
+document.getElementById('rbExit').onclick();
+fl.files = [{ _text: resignedTxt }];
+fl.onchange();
+ok(replayActive === true && replayRec.endedBy === 'resign' &&
+   replayRec.result === '1-0' && replayRec.endKind === 'resign', '认输棋谱可回导');
 document.getElementById('rbExit').onclick();
 ok(!replayActive && engine.moves.length === 0, '退出回放并开新局');
 
@@ -436,11 +449,15 @@ console.log('== 19. 执黑视角翻转（棋盘旋转180°） ==');
 
 console.log('== 20. 中转信令时序（延迟发 offer） ==');
 {
+  relayPeerJoined = false; relayPeerWaiters = [];
   relayWaitPeer();
-  ok(relayPeerWaiters.length === 1, '房主等待中（等待队列长度 1）');
+  const waitQueued = relayPeerWaiters.length === 1;
   wsMessage({ t: 'peer-joined' });
-  ok(relayPeerWaiters.length === 0, 'peer-joined 唤醒等待队列（配对完成才发连接码）');
-  relayWaitPeer();                    // 模拟房主挂起等待
+  ok(waitQueued && relayPeerWaiters.length === 0, '等待先到可被 peer-joined 唤醒');
+  relayPeerJoined = false; relayPeerWaiters = [];
+  wsMessage({ t: 'peer-joined' });     // 先收到配对事件
+  relayWaitPeer();                    // 后等待应直接完成
+  ok(relayPeerWaiters.length === 0, '事件先到后等待直接完成');
   netRole = 'host';
   netTeardown();                      // 离开会话
   ok(relayPeerWaiters.length === 0 && netRole === null, '离开对局清空等待队列（防跨会话误触发）');
@@ -457,16 +474,45 @@ console.log('== 21. 帮助面板与对手昵称 ==');
   document.getElementById('netHelpBtn').onclick();
   ok(help._cls.has('show'), '联机面板内帮助入口同样可打开');
   document.getElementById('helpClose').onclick();
-  net = { state:'playing', mySide:'r', peerName:'小明' };
+  net = { state:'playing', mySide:'r', peerName:'小明<svg onload=alert(1)>' };
   render();
-  ok(document.getElementById('status').innerHTML.includes('vs 小明'), '状态栏显示对手昵称');
+  ok(document.getElementById('status').innerHTML.includes('vs 小明&lt;svg onload=alert(1)&gt;') &&
+     !document.getElementById('status').innerHTML.includes('<svg onload=alert(1)>'), '状态栏显示对手昵称并转义 HTML');
   updateNetGameInfo();
-  ok(document.getElementById('netGameInfo').textContent.includes('vs 小明'), '对局面板显示对手昵称');
+  ok(document.getElementById('netGameInfo').textContent.includes('vs 小明<svg onload=alert(1)>'), '对局面板以文本显示对手昵称');
   net = { state:'playing', mySide:'b' };
   render(); updateNetGameInfo();
   ok(!document.getElementById('status').innerHTML.includes(' vs ') &&
      !document.getElementById('netGameInfo').textContent.includes(' vs '), '对手昵称为空时不显示 vs');
   net = null; restart();
+}
+
+console.log('== 22. 电脑配置与自动落子 ==');
+{
+  const legacy=JSON.parse(JSON.stringify(DEFAULT_CONFIG)); delete legacy.ai;
+  ok(validConfig(legacy), '旧配置缺 ai 字段仍可兼容');
+  const bad=JSON.parse(JSON.stringify(DEFAULT_CONFIG)); bad.ai.strength=9;
+  ok(!validConfig(bad), '拒绝无效电脑强度');
+  config=JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  config.ai={enabled:true,side:'both',algorithm:'random',strength:4};
+  configToForm(config);
+  const aiForm=readFormToConfig();
+  ok(aiForm&&aiForm.ai.enabled&&aiForm.ai.side==='both'&&aiForm.ai.algorithm==='random'&&aiForm.ai.strength===4, '电脑配置表单往返');
+  const badAlgorithm=JSON.parse(JSON.stringify(DEFAULT_CONFIG)); badAlgorithm.ai.algorithm='js';
+  ok(!validConfig(badAlgorithm), '移除 JS 算法配置');
+  config=JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  config.ai={enabled:true,side:'red',algorithm:'eleeye',strength:1};
+  engine.reset(INIT_FEN); moving=false; cancelAi(); render();
+  ok(document.getElementById('status').innerHTML.includes('ElephantEye'), '界面展示 ElephantEye');
+  ok(aiBlocksHuman()&&aiTurn(), '电脑阵营回合阻止人工输入并请求自动走子');
+  config.ai.algorithm='random';
+  const randomMove=aiRandomMove(engine);
+  ok(!!randomMove, '随机算法返回着法');
+  doMove(randomMove.from[0],randomMove.from[1],randomMove.to[0],randomMove.to[1],true);
+  ok(engine.moves.length===1, '电脑着法复用自动落子管线');
+  net={state:'playing'};
+  ok(!aiTurn(), '联机模式暂停电脑');
+  net=null; config=JSON.parse(JSON.stringify(DEFAULT_CONFIG)); cancelAi(); restart();
 }
 
 console.log('\n结果: ' + passes + ' 通过, ' + fails + ' 失败');
