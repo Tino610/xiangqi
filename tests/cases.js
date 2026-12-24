@@ -515,5 +515,67 @@ console.log('== 22. 电脑配置与自动落子 ==');
   net=null; config=JSON.parse(JSON.stringify(DEFAULT_CONFIG)); cancelAi(); restart();
 }
 
+console.log('== 23. 人机整回合悔棋与学习面板 ==');
+{
+  restart();
+  config=JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  config.ai={enabled:true,side:'black',algorithm:'random',strength:1};
+  engine.reset(INIT_FEN);
+  engine.applyMove('h7e7'); engine.applyMove('b2e2');
+  aiPanelVisible=true; aiPaused=false; cancelAi();
+  document.getElementById('btnUndo').onclick();
+  ok(engine.moves.length===0&&engine.turn===RED, '电脑已应答后整回合悔棋回到人类选择点');
+  ok(aiTimer===null&&!aiPaused&&!aiTurn(), '整回合悔棋后不会自动调度电脑');
+  engine.applyMove('h7e7');
+  scheduleAi(0);
+  document.getElementById('btnUndo').onclick();
+  ok(engine.moves.length===0&&aiTimer===null, '思考中的悔棋清除待执行电脑任务');
+  config.ai.side='red'; engine.reset(INIT_FEN);
+  aiThinking=true; aiTimer=setTimeout(()=>{},1000);
+  document.getElementById('btnUndo').onclick();
+  ok(aiPaused&&aiTimer===null, '首次思考尚未落子时也能取消并暂停');
+  engine.reset(INIT_FEN);
+  engine.applyMove('h7e7'); engine.applyMove('b2e2'); engine.applyMove('h7h8');
+  document.getElementById('btnUndo').onclick();
+  ok(engine.moves.length===1&&engine.turn===BLACK, '电脑执红时也回退完整一轮');
+  engine.reset(INIT_FEN); engine.applyMove('h7e7');
+  document.getElementById('btnUndo').onclick();
+  ok(engine.moves.length===1&&aiPaused&&!aiTurn()&&!aiBlocksHuman(), '没有人类着法时暂停并允许手动接管');
+  aiPanelVisible=true;
+  aiContext=analysisContext();
+  aiTrace=[{depth:1,score:9,nodes:100,hasBestMove:true,bestMove:'h7e7'}];
+  aiAnalysis={result:{depth:1,nodes:100,score:9,completed:true,pv:['h7e7']},context:aiContext,pvText:['炮二平五']};
+  aiMood='我觉得炮二平五更稳一些。'; renderAiPanel();
+  ok(document.getElementById('aiPanel').style.display==='block', '学习面板可打开');
+  ok(document.getElementById('aiTrace').innerHTML.includes('第 1 层')&&document.getElementById('aiPv').innerHTML.includes('炮二平五'), '学习面板显示逐层结果和 PV');
+  document.getElementById('aiPersonaToggle').onchange.call({checked:false});
+  ok(aiPersona===false&&!document.getElementById('aiExplanation').textContent.includes('我觉得'), '拟人化讲解可关闭');
+  document.getElementById('btnLearn').onclick();
+  ok(document.getElementById('aiPanel').style.display==='none', '学习按钮可收起面板');
+  config=JSON.parse(JSON.stringify(DEFAULT_CONFIG)); aiPanelVisible=false; cancelAi(); restart();
+}
+
+console.log('== 24. 胜率、局面评估与人类复盘 ==');
+{
+  restart(); cancelAi();
+  const neutral=winRates(0,RED), mate=winRates(10000,BLACK);
+  ok(neutral.red===50&&neutral.black===50&&mate.red===0&&mate.black===100, '红黑估算胜率换算与必胜方向正确');
+  const initialContext=analysisContext(), initialEval=evaluatePosition(initialContext);
+  ok(initialEval&&initialEval.moves.length===44&&initialEval.currentWin.red+initialEval.currentWin.black===100, '当前局面枚举44个着法且胜率归一');
+  engine.reset(INIT_FEN);
+  const before=analysisContext(), beforeEval=evaluatePosition(before), mv='h7e7';
+  engine.applyMove(mv);
+  const after=analysisContext(), review=analyzeHumanMove(before,beforeEval,mv,after);
+  ok(review&&review.move===mv&&typeof review.label==='string'&&review.beforeWin&&review.afterWin, '人类落子生成前后评估与过错标签');
+  aiPanelVisible=true; positionMoves=evaluatePosition(after); aiMood=humanAnalysisText(review); renderAiPanel();
+  const panelText=document.getElementById('aiWinRates').innerHTML+document.getElementById('aiPositionEval').innerHTML+document.getElementById('aiHumanReview').innerHTML;
+  ok(panelText.includes('红方')&&panelText.includes('黑方')&&panelText.includes('走子评估')&&panelText.includes('估算胜率'), '学习面板显示红黑胜率、着法评估和人类复盘');
+  aiStage='search'; renderAiPanel();
+  const searching=document.getElementById('aiChain').innerHTML.includes('3 逐层')&&document.getElementById('aiChain').innerHTML.includes('active');
+  aiStage='done'; renderAiPanel();
+  ok(searching&&document.getElementById('aiChain').innerHTML.includes('5 落子'), '思考链清晰显示搜索阶段和完成阶段');
+  config=JSON.parse(JSON.stringify(DEFAULT_CONFIG)); aiPanelVisible=false; cancelAi(); restart();
+}
+
 console.log('\n结果: ' + passes + ' 通过, ' + fails + ' 失败');
 if (fails) throw new Error('存在失败用例');

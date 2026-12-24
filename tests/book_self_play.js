@@ -13,7 +13,7 @@ const depth = Number(process.env.DEPTH || 2);
 const outputPath = process.env.COMPARE_OUT ? path.resolve(process.env.COMPARE_OUT) : path.join(root, 'build', 'book_self_play.json');
 
 async function main() {
-  const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {});
+  const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), { env: { xq_search_progress() {} } });
   const api = instance.exports;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();

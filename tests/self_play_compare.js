@@ -75,7 +75,7 @@ class UcciClient {
 }
 
 async function main() {
-  const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {});
+  const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), { env: { xq_search_progress() {} } });
   const api = instance.exports;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();

@@ -28,7 +28,16 @@ async function main() {
   for (const move of result.pv) {
     if (!engine.applyMove(move).ok) throw new Error(`Zig PV move rejected by JS: ${move}`);
   }
-  console.log(`Zig HTML smoke: passed (${moves.length} moves, ${result.pv.length}-ply PV)`);
+  const rootResult = context.XQZig.searchRoot(fen, 2, 100000);
+  if (!rootResult.rootMoves.length) throw new Error('Zig root search returned no candidates');
+  for (let i = 0; i < rootResult.rootMoves.length; ++i) {
+    const root = rootResult.rootMoves[i];
+    if (i > 0 && rootResult.rootMoves[i - 1].score < root.score) throw new Error('Zig root candidates are not sorted');
+    const candidateEngine = new XQ.Engine();
+    if (!candidateEngine.applyMove(root.mv).ok) throw new Error(`Zig root move rejected by JS: ${root.mv}`);
+  }
+  if (rootResult.rootMoves[0].mv !== result.pv[0]) throw new Error('Zig root best move differs from regular search');
+  console.log(`Zig HTML smoke: passed (${moves.length} moves, ${result.pv.length}-ply PV, ${rootResult.rootMoves.length} root candidates)`);
 }
 
 main().catch((error) => {

@@ -2,6 +2,8 @@ const std = @import("std");
 const core = @import("eleeye.zig");
 const evaluation = @import("evaluate.zig");
 
+pub const ProgressFn = *const fn (depth: u32, score: i32, nodes: u32, has_best: bool, move: core.Move) void;
+
 pub const SearchLimits = struct {
     depth: u32 = 4,
     nodes: u32 = 1000000,
@@ -9,11 +11,26 @@ pub const SearchLimits = struct {
     use_check_extension: bool = true,
     use_history: bool = true,
     use_persistent_check: bool = true,
+    progress: ?ProgressFn = null,
 };
 
 pub const PV = struct {
     items: [core.max_pv]core.Move = undefined,
     len: usize = 0,
+};
+
+pub const max_root_moves = 16;
+pub const RootMove = struct {
+    move: core.Move = .{},
+    score: i32 = 0,
+};
+
+pub const TraceEntry = struct {
+    depth: u32 = 0,
+    score: i32 = 0,
+    nodes: u32 = 0,
+    has_best_move: bool = false,
+    best_move: core.Move = .{},
 };
 
 pub const SearchResult = struct {
@@ -24,6 +41,11 @@ pub const SearchResult = struct {
     depth: u32 = 0,
     nodes: u32 = 0,
     completed: bool = false,
+    trace: [core.max_pv]TraceEntry = undefined,
+    trace_len: usize = 0,
+    root_moves: [max_root_moves]RootMove = undefined,
+    root_len: usize = 0,
+    root_truncated: bool = false,
 };
 
 const Scored = struct {
@@ -87,6 +109,10 @@ const SearchContext = struct {
     killer_valid: [core.max_pv][2]bool = undefined,
     history_table: [core.rows * core.cols * core.rows * core.cols]i32 = undefined,
     root_hint: ?core.Move = null,
+    root_moves: [max_root_moves]RootMove = undefined,
+    root_len: usize = 0,
+    root_seen: usize = 0,
+    root_truncated: bool = false,
     check_streak: [2]u32 = .{ 0, 0 },
 
     fn tick(self: *SearchContext) SearchError!void {
@@ -276,13 +302,32 @@ const SearchContext = struct {
         return best;
     }
 
+    fn recordRootMove(self: *SearchContext, move: core.Move, score: i32) void {
+        self.root_seen += 1;
+        if (self.root_seen > max_root_moves) self.root_truncated = true;
+        if (self.root_len < max_root_moves) {
+            self.root_moves[self.root_len] = .{ .move = move, .score = score };
+            self.root_len += 1;
+        } else {
+            if (score <= self.root_moves[max_root_moves - 1].score) return;
+            self.root_moves[max_root_moves - 1] = .{ .move = move, .score = score };
+        }
+        var index = self.root_len - 1;
+        while (index > 0 and self.root_moves[index - 1].score < self.root_moves[index].score) {
+            std.mem.swap(RootMove, &self.root_moves[index - 1], &self.root_moves[index]);
+            index -= 1;
+        }
+    }
+
     fn alphaBeta(self: *SearchContext, depth: i32, alpha_input: i32, beta: i32, ply: u32) SearchError!Scored {
         try self.tick();
         if (self.terminalScore(ply)) |score| return .{ .score = score };
         if (depth <= 0) return .{ .score = try self.quiesce(alpha_input, beta, ply) };
         const original_alpha = alpha_input;
         const original_beta = beta;
-        if (self.probeTT(depth, alpha_input, beta, ply)) |hit| return hit;
+        if (ply != 0) {
+            if (self.probeTT(depth, alpha_input, beta, ply)) |hit| return hit;
+        }
         var alpha = alpha_input;
         var moves = self.legalMovesAll();
         if (moves.len == 0) return .{ .score = -core.mate_value + @as(i32, @intCast(ply)) };
@@ -313,6 +358,7 @@ const SearchContext = struct {
                 }
             }
             self.undoMove(move, captured, old_streak);
+            if (ply == 0) self.recordRootMove(move, score);
             if (score > best.score) {
                 best.score = score;
                 best.has_best = true;
@@ -328,7 +374,7 @@ const SearchContext = struct {
             }
             first = false;
         }
-        self.storeTT(depth, original_alpha, original_beta, ply, &best);
+        if (ply != 0) self.storeTT(depth, original_alpha, original_beta, ply, &best);
         return best;
     }
 
@@ -348,12 +394,33 @@ const SearchContext = struct {
         const max_depth = @min(self.limits.depth, core.max_pv);
         var depth: u32 = 1;
         iterations: while (depth <= max_depth) : (depth += 1) {
+            self.root_len = 0;
+            self.root_seen = 0;
+            self.root_truncated = false;
             const current = self.alphaBeta(@intCast(depth), -core.infinity, core.infinity, 0) catch {
                 stopped = true;
                 break :iterations;
             };
             best = current;
             completed_depth = depth;
+            result.root_len = self.root_len;
+            result.root_truncated = self.root_truncated;
+            for (self.root_moves[0..self.root_len], 0..) |entry, index| {
+                result.root_moves[index] = entry;
+            }
+            if (result.trace_len < core.max_pv) {
+                result.trace[result.trace_len] = .{
+                    .depth = depth,
+                    .score = best.score,
+                    .nodes = self.nodes,
+                    .has_best_move = best.has_best,
+                    .best_move = best.best_move,
+                };
+                result.trace_len += 1;
+            }
+            if (self.limits.progress) |progress| {
+                progress(depth, best.score, self.nodes, best.has_best, best.best_move);
+            }
             self.root_hint = best.best_move;
             const magnitude = if (best.score < 0) -best.score else best.score;
             if (magnitude >= core.mate_value - 100) break;
@@ -411,6 +478,37 @@ test "enhanced search returns a legal principal variation" {
     }
 }
 
+test "enhanced search records iterative deepening trace" {
+    var engine = core.Engine{};
+    try std.testing.expect(engine.resetFen(core.initial_fen));
+    const result = searchEngine(&engine, .{ .depth = 3, .nodes = 200000 });
+    try std.testing.expect(result.trace_len > 0);
+    try std.testing.expect(result.trace_len <= result.depth);
+    try std.testing.expectEqual(@as(u32, 1), result.trace[0].depth);
+    for (result.trace[0..result.trace_len], 1..) |entry, expected_depth| {
+        try std.testing.expectEqual(@as(u32, @intCast(expected_depth)), entry.depth);
+    }
+}
+
+test "enhanced search reports live progress" {
+    const Probe = struct {
+        var calls: usize = 0;
+        fn progress(depth: u32, score: i32, nodes: u32, has_best: bool, move: core.Move) void {
+            _ = depth;
+            _ = score;
+            _ = nodes;
+            _ = has_best;
+            _ = move;
+            calls += 1;
+        }
+    };
+    Probe.calls = 0;
+    var engine = core.Engine{};
+    try std.testing.expect(engine.resetFen(core.initial_fen));
+    const result = searchEngine(&engine, .{ .depth = 3, .nodes = 200000, .progress = Probe.progress });
+    try std.testing.expectEqual(result.trace_len, Probe.calls);
+}
+
 test "hash does not change fixed depth score" {
     var engine = core.Engine{};
     try std.testing.expect(engine.resetFen(core.initial_fen));
@@ -430,4 +528,16 @@ test "hash consistency with repetition history" {
     const without_hash = searchEngine(&engine, .{ .depth = 3, .nodes = 0, .use_hash = false });
     try std.testing.expectEqual(with_hash.score, without_hash.score);
     try std.testing.expectEqual(with_hash.depth, without_hash.depth);
+}
+
+test "enhanced search returns sorted root candidates" {
+    var engine = core.Engine{};
+    try std.testing.expect(engine.resetFen(core.initial_fen));
+    const result = searchEngine(&engine, .{ .depth = 3, .nodes = 200000 });
+    try std.testing.expect(result.root_len > 1);
+    try std.testing.expect(result.root_len <= max_root_moves);
+    try std.testing.expect(sameMove(result.root_moves[0].move, result.best_move));
+    for (result.root_moves[0..result.root_len], 0..) |entry, index| {
+        if (index > 0) try std.testing.expect(result.root_moves[index - 1].score >= entry.score);
+    }
 }

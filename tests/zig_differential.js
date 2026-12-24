@@ -45,7 +45,7 @@ function randomBoardFen() {
 
 async function main() {
   const bytes = fs.readFileSync(wasmPath);
-  const { instance } = await WebAssembly.instantiate(bytes, {});
+  const { instance } = await WebAssembly.instantiate(bytes, { env: { xq_search_progress() {} } });
   const api = instance.exports;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();

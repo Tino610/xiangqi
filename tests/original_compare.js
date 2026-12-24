@@ -46,7 +46,7 @@ function runOriginal(fen, depth) {
 }
 async function main() {
   if (!fs.existsSync(originalPath)) throw new Error('build/eleeye-original missing; run tools/build_original.sh');
-  const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {});
+  const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), { env: { xq_search_progress() {} } });
   const api = instance.exports;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();

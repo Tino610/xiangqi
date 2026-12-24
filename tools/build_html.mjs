@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const wasmPath = path.join(root, 'build', 'eleeye.wasm');
+const workerPath = path.join(root, 'ai_worker.js');
 const outputPath = path.join(root, 'dist', 'xiangqi.html');
 
 function run(command, args, options = {}) {
@@ -54,14 +55,20 @@ const zigArgs = [
   '--export=eleeye_reset_allocator',
   '--export=eleeye_alloc',
   '--export=eleeye_legal_moves',
+  '--export=eleeye_evaluate',
   '--export=eleeye_search',
   '--export=eleeye_search_history',
+  '--export=eleeye_search_detailed',
+  '--export=eleeye_search_history_detailed',
+  '--export=eleeye_search_root',
+  '--export=eleeye_search_history_root',
   `-femit-bin=${wasmPath}`,
 ];
 fs.mkdirSync(path.dirname(wasmPath), { recursive: true });
 run('zig', zigArgs, { stdio: 'inherit' });
 
 const wasmBase64 = fs.readFileSync(wasmPath).toString('base64');
+const workerSource = minifyJs(fs.readFileSync(workerPath, 'utf8'), 'AI worker');
 const engineJs = fs.readFileSync(path.join(root, 'engine.js'), 'utf8');
 const netJs = fs.readFileSync(path.join(root, 'net.js'), 'utf8');
 const sourceHtml = fs.readFileSync(path.join(root, 'xiangqi.html'), 'utf8');
@@ -70,7 +77,7 @@ if (!mainMatch) throw new Error('Could not find the main inline script in xiangq
 
 const loader = String.raw`(function () {
   var wasm = null;
-  var api = { ready: null, legalMoves: null, search: null, error: null, version: 0 };
+  var api = { ready: null, legalMoves: null, search: null, searchRoot: null, evaluate: null, error: null, version: 0, workerSource: __AI_WORKER_SOURCE__, wasmBase64: '__WASM_BASE64__' };
   globalThis.XQZig = api;
   function decodeBase64(text) {
     var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -113,6 +120,15 @@ const loader = String.raw`(function () {
     var text = new TextDecoder().decode(call.output.subarray(0, call.status * 4));
     return text.match(/.{4}/g) || [];
   };
+  api.evaluate = function (fen) {
+    if (!wasm) throw new Error('Zig engine is not ready');
+    var input = new TextEncoder().encode(String(fen));
+    wasm.eleeye_reset_allocator();
+    var inputPtr = wasm.eleeye_alloc(input.length);
+    if (!inputPtr) throw new Error('Zig arena allocation failed');
+    new Uint8Array(wasm.memory.buffer, inputPtr, input.length).set(input);
+    return wasm.eleeye_evaluate(inputPtr, input.length);
+  };
   api.search = function (fen, depth, nodes, history) {
     if (!wasm) throw new Error('Zig engine is not ready');
     var useHistory = !!(history && wasm.eleeye_search_history);
@@ -141,10 +157,51 @@ const loader = String.raw`(function () {
       pv: text.match(/.{4}/g) || []
     };
   };
+  api.searchRoot = function (fen, depth, nodes, history) {
+    if (!wasm) throw new Error('Zig engine is not ready');
+    var useHistory = !!(history && wasm.eleeye_search_history_root);
+    var input;
+    if (useHistory) {
+      input = new TextEncoder().encode(history.startFen + '\n' + (history.moves || []).join('\n'));
+    } else {
+      input = new TextEncoder().encode(String(fen));
+    }
+    var actualDepth = depth === undefined ? 4 : depth;
+    var actualNodes = nodes === undefined ? 1000000 : nodes;
+    var call = withBuffers(input, 2048, function (inputPtr, outputPtr) {
+      if (useHistory) return wasm.eleeye_search_history_root(inputPtr, input.length, actualDepth, actualNodes, outputPtr, 2048);
+      return wasm.eleeye_search_root(inputPtr, input.length, actualDepth, actualNodes, outputPtr, 2048);
+    });
+    if (call.status !== 0) throw new Error('Zig root search failed: ' + call.status);
+    var view = new DataView(call.output.buffer, call.output.byteOffset, call.output.byteLength);
+    var rootLength = view.getUint16(14, true);
+    var flags = view.getUint16(16, true);
+    var version = view.getUint16(18, true);
+    var required = view.getUint32(20, true);
+    if (version !== 1 || required > call.output.length || rootLength > 16) throw new Error('invalid root search response');
+    var rootMoves = [];
+    var offset = 24;
+    for (var i = 0; i < rootLength; ++i) {
+      rootMoves.push({
+        score: view.getInt32(offset, true),
+        mv: new TextDecoder().decode(call.output.subarray(offset + 4, offset + 8))
+      });
+      offset += 8;
+    }
+    return {
+      score: view.getInt32(0, true),
+      depth: view.getUint32(4, true),
+      nodes: view.getUint32(8, true),
+      hasBestMove: !!view.getUint8(12),
+      completed: !!view.getUint8(13),
+      rootTruncated: !!(flags & 1),
+      rootMoves: rootMoves
+    };
+  };
   api.ready = (async function () {
     try {
       var bytes = decodeBase64('__WASM_BASE64__');
-      var instantiated = await WebAssembly.instantiate(bytes, {});
+      var instantiated = await WebAssembly.instantiate(bytes, { env: { xq_search_progress: function () {} } });
       wasm = instantiated.instance.exports;
       api.version = wasm.eleeye_version();
       return true;
@@ -155,7 +212,10 @@ const loader = String.raw`(function () {
   })();
 })();`;
 
-const loaderJs = minifyJs(loader.replace('__WASM_BASE64__', wasmBase64), 'Zig loader');
+const loaderWithAssets = loader
+  .split('__WASM_BASE64__').join(wasmBase64)
+  .replace('__AI_WORKER_SOURCE__', JSON.stringify(workerSource));
+const loaderJs = minifyJs(loaderWithAssets, 'Zig loader');
 const engineMin = minifyJs(engineJs, 'engine.js');
 const netMin = minifyJs(netJs, 'net.js');
 const mainMin = minifyJs(mainMatch[1], 'xiangqi.html inline script');
